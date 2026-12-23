@@ -399,6 +399,15 @@ export function readProgram(source: string, cell = false) {
     return template(node, array ? "Array" : "Variable", slots);
   }
 
+  function targetSlots(target: SyntaxNode): Slot[] {
+    if (target.name === "SubscriptExpression") {
+      const parts = operands(target);
+      if (parts.length === 4)
+        return [socket(parts[0], "Array"), socket(parts[2], "Index")];
+    }
+    return [property(target, "Target")];
+  }
+
   function statement(node: SyntaxNode, span: Span): Block {
     if (--remaining < 0)
       throw Error(
@@ -488,7 +497,7 @@ export function readProgram(source: string, cell = false) {
         const op = trim({ from: left.to, to: right.from });
         if (operatorKinds.Assign.includes(text(op)))
           return template(span, "Assign", [
-            property(left, "Target"),
+            ...targetSlots(left),
             property(op, "Operator", "operator"),
             socket(right, "Value"),
           ]);
@@ -498,7 +507,7 @@ export function readProgram(source: string, cell = false) {
           target = args.find((c) => c !== op);
         if (op && target)
           return template(span, "Change", [
-            property(target, "Target"),
+            ...targetSlots(target),
             property(op, "Operator", "operator"),
           ]);
       }

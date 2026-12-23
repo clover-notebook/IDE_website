@@ -340,6 +340,32 @@ test("make and call a helper from the palette with named parameters, without ent
   await expect(page.locator(".terminal")).toContainText("42");
 });
 
+test("write and read an array element from a blank board, then reopen its inputs", async ({
+  page,
+}) => {
+  const click = (name: string) => button(page, name).click();
+  await newBoard(page, "arrays.c");
+  await click("Add Main");
+  await click("Add Set item");
+  await field(page, "Index").fill("1");
+  await field(page, "Value").fill("42");
+  await click("Add Print number");
+  await click("Replace Value 1");
+  await click("Add Lookup");
+  await field(page, "Index").fill("1");
+  await click("Review code");
+  await expect(generated(page)).toContainText("items[1] = 42;");
+  await expect(generated(page)).toContainText('printf("%d\\n", items[1]);');
+  await click("Apply to code");
+  await page.keyboard.press("F8");
+  await expect(page.locator(".terminal")).toContainText("42");
+  await edit(page);
+  await click("Inspect Set item");
+  await expect(field(page, "Array")).toHaveValue("items");
+  await expect(field(page, "Index")).toHaveValue("1");
+  await expect(field(page, "Value")).toHaveValue("42");
+});
+
 test("append values and variable wires to a list, rearrange the items and retain the layout through review", async ({
   page,
 }) => {

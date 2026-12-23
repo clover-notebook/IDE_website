@@ -452,6 +452,41 @@ test("C++ streams, template functions, methods and range loops keep their surrou
   assert.match(emit(d.program), /std::cout << demo::add\(item\)/);
 });
 
+test("array writes and reads have separate index inputs and follow their declaration", () => {
+  for (const cpp of [false, true]) {
+    let frame = insert(start(draft("").program), "Main", cpp);
+    frame = insert(frame, "Set item", cpp);
+    const write = find(frame.draft, "Assign");
+    assert.deepEqual(
+      inputs(write).map((socket) => socket.label),
+      ["Array", "Index", "Value"],
+    );
+    frame.draft = setInput(frame.draft, port(write, 2), number("42"));
+    frame = insert(frame, "Print number", cpp);
+    const print = find(frame.draft, cpp ? "Stream" : "Print");
+    frame = insert(frame, "Lookup", cpp, port(print, cpp ? 0 : 1));
+    const result = emit(frame.draft.program);
+    assert.match(result, /items\[0\] = 42;/);
+    assert.match(
+      result,
+      cpp ? /std::cout << items\[0\]/ : /printf\("%d\\n", items\[0\]/,
+    );
+    const again = draft(result);
+    const renamed = changeField(
+      again,
+      find(again, "Array").id,
+      "Name",
+      "values",
+    );
+    assert.equal(emit(renamed.program), result.replaceAll("items", "values"));
+  }
+  const d = draft("void f(){int x[]={0}; x [ 0 ]++; x[0] += 3;}");
+  assert.equal(
+    emit(changeField(d, find(d, "Array").id, "Name", "data").program),
+    "void f(){int data[]={0}; data [ 0 ]++; data[0] += 3;}",
+  );
+});
+
 test("create both loop styles from blank, with scoped counters and language-specific output", () => {
   for (const cpp of [false, true]) {
     let frame = insert(start(draft("").program), "Main", cpp);

@@ -98,6 +98,7 @@ export const palette = {
   Statements: [
     "Variable",
     "Array",
+    "Set item",
     "Assign",
     "Change",
     "Call",
@@ -249,6 +250,18 @@ export function createBlock(
         field("Size", ""),
         "] = ",
         value(list()),
+        ";",
+      );
+    case "Set item":
+      return block(
+        "Assign",
+        input("Array", reference(variable)),
+        "[",
+        input("Index", number()),
+        "] ",
+        operator("="),
+        " ",
+        value(),
         ";",
       );
     case "Assign":

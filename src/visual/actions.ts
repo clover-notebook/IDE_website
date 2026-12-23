@@ -179,14 +179,14 @@ export function placeBlock(
     ["Variable", "Parameter", "For", "Range"].includes(node.kind),
   );
   const target =
-    tool === "Lookup" || tool === "For each"
+    tool === "Lookup" || tool === "For each" || tool === "Set item"
       ? variables.find((node) => node.kind === "Array")
       : variable;
   const fn = bound || functions[0];
   let draft = frame.draft;
   let name = target ? named(target) : tool === "Print number" ? "0" : "value";
   let before = pos;
-  if (!target && tool === "For each") {
+  if (!target && (tool === "For each" || tool === "Set item")) {
     const array = createBlock("Array", index);
     draft = add(draft, scope.id, array, before++);
     name = named(array);

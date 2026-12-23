@@ -78,9 +78,11 @@ export function title(node: Block) {
     case "Call":
       return named(node, "Function") + "()";
     case "Assign":
-      return "Set " + named(node, "Target");
+      return named(node, "Target")
+        ? "Set " + named(node, "Target")
+        : "Set item";
     case "Change":
-      return named(node, "Target") + named(node, "Operator");
+      return (named(node, "Target") || "Item") + named(node, "Operator");
     case "Operation":
     case "Compare":
     case "Logic":
