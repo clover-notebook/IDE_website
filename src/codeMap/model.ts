@@ -81,9 +81,12 @@ export type CodeGraph = {
 };
 
 // The board language affects the palette, never what Clover compiles.
-export const isCpp = (name: string) => /\.(cpp|cc|cxx|hh|hpp|hxx)$/i.test(name);
+export const isCpp = (name: string) =>
+  name.endsWith(".C") || /\.(cpp|cc|cxx|hh|hpp|hxx)$/i.test(name);
+export const isSourceFile = (name: string) => /\.(c|cpp|cc|cxx)$/i.test(name);
+const isHeader = (name: string) => /\.(h|hh|hpp|hxx)$/i.test(name);
 export const supportsBlocks = (name: string) =>
-  /\.[ch]$/.test(name) || /\.txt$/i.test(name) || isCpp(name);
+  isSourceFile(name) || isHeader(name) || /\.txt$/i.test(name);
 
 export function canMap(doc?: Doc) {
   return !!doc && !doc.bytes && (!!doc.cells || supportsBlocks(doc.name));
@@ -95,18 +98,27 @@ export const isVariable = (symbol: MapSymbol) =>
 export const isCall = (ref: Reference) =>
   ref.kind === "Call" || ref.kind === "Indirect call";
 
+// Do not treat unrelated C and C++ projects in a workspace as one program.
+// Either language can still include a shared workspace header.
+export const projectSource = (doc: Doc, other: Doc) =>
+  doc.id !== other.id &&
+  (isSourceFile(doc.name) || isHeader(doc.name)) &&
+  !other.bytes &&
+  !other.cells &&
+  isSourceFile(other.name) &&
+  isCpp(other.name) === isCpp(doc.name);
+
 // Only pass source to the worker. A saved plot alone can be much larger than
 // the entire program. Notebooks never link against other translation units.
-export function mapSources(doc: Doc, files: Doc[], allC: boolean) {
+export function mapSources(doc: Doc, files: Doc[], project: boolean) {
   const sources = [
     doc,
     ...files.filter(
       (f) =>
         f.id !== doc.id &&
         !f.cells &&
-        canMap(f) &&
-        (/\.(h|hh|hpp|hxx)$/i.test(f.name) ||
-          (allC && !doc.cells && f.name.endsWith(".c"))),
+        !f.bytes &&
+        (isHeader(f.name) || (project && projectSource(doc, f))),
     ),
   ];
   return sources.map(({ id, name, source, cells }): Doc => ({

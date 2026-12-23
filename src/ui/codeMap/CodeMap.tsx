@@ -18,6 +18,7 @@ import {
   isCpp,
   isVariable,
   mapSources,
+  projectSource,
   type CodeGraph,
   type Site,
 } from "../../codeMap/model";
@@ -292,11 +293,9 @@ export default function CodeMap({
     () => new Map(snapshot.files.map((f) => [f.id, f])),
     [snapshot],
   );
-  const multi =
-    !doc.cells &&
-    /\.[ch]$/.test(doc.name) &&
-    snapshot.files.some((f) => f.id !== doc.id && f.name.endsWith(".c"));
-  const [allC, include] = useState(multi && project);
+  const cpp = isCpp(doc.name);
+  const multi = snapshot.files.some((f) => projectSource(doc, f));
+  const [allFiles, include] = useState(multi && !cpp && project);
   const [stale, markStale] = useState(false);
   const [editing, showEditor] = useState(!!cursor.edit);
   const [dirty, onDirty] = useState(false);
@@ -317,8 +316,8 @@ export default function CodeMap({
       : undefined,
   );
   const sources = useMemo(
-    () => mapSources(doc, snapshot.files, allC),
-    [snapshot, doc, allC],
+    () => mapSources(doc, snapshot.files, allFiles),
+    [snapshot, doc, allFiles],
   );
   const request = useMemo(
     () =>
@@ -398,10 +397,10 @@ export default function CodeMap({
               <label className="map-all">
                 <input
                   type="checkbox"
-                  checked={allC}
+                  checked={allFiles}
                   onChange={(e) => include(e.target.checked)}
                 />
-                All C files
+                {cpp ? "All C++ files" : "All C files"}
               </label>
             )}
             {editing ? (
@@ -432,7 +431,7 @@ export default function CodeMap({
                     {...result}
                     original={request.source}
                     line={line}
-                    cpp={isCpp(doc.name)}
+                    cpp={cpp}
                     indent={indent}
                     busy={busy}
                     onDirty={onDirty}
@@ -450,7 +449,7 @@ export default function CodeMap({
               </div>
             )
           ) : (
-            <Analysis key={String(allC)} request={sources}>
+            <Analysis key={String(allFiles)} request={sources}>
               {(result) => (
                 <>
                   {result.warnings.length > 0 && (

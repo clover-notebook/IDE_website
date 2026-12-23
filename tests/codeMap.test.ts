@@ -225,6 +225,43 @@ test("nested workspace headers, header cycles, private names and project definit
   );
 });
 
+test("C++ project maps resolve names across implementation files and shared headers without mixing C projects", () => {
+  const doc = newDoc(
+    "app.cpp",
+    '#include "math.hpp"\nint main(){return score::scale(7);}',
+  );
+  const header = newDoc("math.hpp", "namespace score {int scale(int);}");
+  const definition = newDoc(
+    "math.cc",
+    "namespace score {int scale(int n){return n*2;}}",
+  );
+  const c = newDoc("plain.c", "int plain(void){return 1;}");
+  const files = [
+    doc,
+    header,
+    definition,
+    c,
+    newDoc("more.cxx", "int extra;"),
+    newDoc("unit.C", "int other;"),
+  ];
+  assert.equal(
+    map(doc, files).symbols.find((s) => s.name === "score::scale")?.kind,
+    "Prototype",
+  );
+  const graph = map(doc, files, true);
+  const call = graph.references.find((r) => r.kind === "Call")!;
+  assert.equal(graph.symbols[call.to].site?.file, definition.id);
+  assert.equal(graph.symbols[call.inputs![0].parameter].name, "n");
+  assert.deepEqual(
+    mapSources(c, files, true).map((f) => f.name),
+    ["plain.c", "math.hpp"],
+  );
+  assert.deepEqual(
+    graph.symbols.filter((s) => s.kind === "Global").map((s) => s.name),
+    ["extra", "other"],
+  );
+});
+
 test("a private declaration cannot bind another file's public function", () => {
   const doc = newDoc(
     "a.c",

@@ -240,6 +240,30 @@ test("a project map follows header prototypes to a unique definition in another 
   await expect.poll(() => selection(page)).toBe("triple");
 });
 
+test("a C++ project follows a qualified call from a header to the implementation", async ({
+  page,
+}) => {
+  await load(page, "math.hpp", "namespace score {int scale(int);}");
+  await load(
+    page,
+    "math.cc",
+    "namespace score {int scale(int n){return n*2;}}",
+  );
+  await load(
+    page,
+    "app.cpp",
+    '#include "math.hpp"\nint main(){return score::scale(7);}',
+  );
+  await show(page);
+  await expect(button(page, "Prototype score::scale")).toBeVisible();
+  await page.getByRole("checkbox", { name: "All C++ files" }).check();
+  await button(page, "Function score::scale").click();
+  await expect(details(page)).toContainText("n ← 7");
+  await details(page).getByTitle("Open in editor").click();
+  await expect(page.locator(".tab.current")).toContainText("math.cc");
+  await expect.poll(() => selection(page)).toBe("scale");
+});
+
 test("the SVG is standalone, uses the current theme and only contains escaped text from a source file", async ({
   page,
 }) => {
@@ -314,6 +338,18 @@ test("a large map stays searchable offline and reveals variables beyond the coll
   );
   await expect(button(page, "Function main")).toHaveCount(0);
   await expect(details(page)).toContainText("No references in this map.");
+  await button(page, "Edit visually").click();
+  await expect(button(page, "Inspect Start · item199()")).toBeVisible();
+  await button(page, "Inspect Return").click();
+  await page.getByLabel("Value", { exact: true }).fill("201");
+  await button(page, "Review code").click();
+  await expect(page.getByLabel("Generated source")).toContainText(
+    "item199(){return 201;}",
+  );
+  await button(page, "Apply to code").click();
+  await expect(page.locator(".cm-content")).toContainText(
+    "item199(){return 201;}",
+  );
 });
 
 test("empty, incomplete and C++ text documents have usable maps on small screens", async ({

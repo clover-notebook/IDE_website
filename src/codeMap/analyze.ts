@@ -2,6 +2,7 @@ import type { Doc } from "../model.ts";
 import { resolveInclude } from "../paths.ts";
 import {
   isVariable,
+  isSourceFile,
   type CodeGraph,
   type MapSymbol,
   type Reference,
@@ -16,7 +17,7 @@ export function analyze(sources: Doc[]): CodeGraph {
   const warnings = new Set<string>();
   const files = new Map(sources.map((doc) => [doc.name, doc]));
   const pending = new Set(
-    sources.filter((doc, i) => !i || doc.name.endsWith(".c")),
+    sources.filter((doc, i) => !i || isSourceFile(doc.name)),
   );
   const visible = new Map<string, Set<string>>();
   const declarations: Declaration[] = [];
@@ -66,11 +67,11 @@ export function analyze(sources: Doc[]): CodeGraph {
     globals.set(d.name, matches);
   }
   const sourcesById = new Set(
-    [...pending].filter((f) => f.name.endsWith(".c")).map((f) => f.id),
+    [...pending].filter((f) => isSourceFile(f.name)).map((f) => f.id),
   );
   // Local bindings have already been resolved in source order. Prefer a
   // definition in this unit over a unique, externally linked definition.
-  // Never pick one of several overloads or another .c file's static name.
+  // Never pick one of several overloads or another file's static name.
   function lookup(name: string, file: string) {
     const matches = globals.get(name);
     if (!matches) return;

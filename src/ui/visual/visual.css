@@ -639,6 +639,26 @@ dialog:has(.code-map) header select.map-cell {
   }
 }
 
+/* Keep Close next to the mode switch, even with text-only buttons. */
+@container page (max-width:420px) {
+  dialog:has(.code-map) header:has(.map-all, .map-cell) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  dialog:has(.code-map) header:has(.map-all, .map-cell) .map-file {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  dialog:has(.code-map) header .map-file span:last-child {
+    display: block;
+  }
+  dialog:has(.code-map) header :is(.map-all, .map-cell) {
+    grid-row: 2;
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .visual-editor,
   .visual-inspector,
