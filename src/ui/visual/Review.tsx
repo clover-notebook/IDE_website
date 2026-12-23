@@ -1,23 +1,28 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Download, TriangleAlert } from "lucide-react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  TriangleAlert,
+} from "lucide-react";
 import { IconButton } from "../common";
-import { changedLines } from "../../visual/emit";
+import { changedLines, type ReviewColumn } from "../../visual/emit";
 import type { problem } from "../../visual/document";
 
 function Source({
   title,
-  source,
-  start,
-  end,
+  column: { lines, changes },
+  current,
 }: {
   title: string;
-  source: string;
-  start: number;
-  end: number;
+  column: ReviewColumn;
+  current: number;
 }) {
   const ref = useRef<HTMLPreElement>(null);
-  const lines = source.split("\n");
-  const count = lines.length - Number(lines.at(-1) === "");
+  const count = lines.length;
+  const start = changes[current]?.start ?? 0;
   useLayoutEffect(() => {
     const pre = ref.current!;
     const height = parseFloat(getComputedStyle(pre).lineHeight);
@@ -32,11 +37,15 @@ function Source({
         </small>
       </h3>
       <pre ref={ref} aria-label={title} tabIndex={0}>
-        {lines.slice(0, start).join("\n")}
-        {start > 0 && start < lines.length ? "\n" : ""}
-        {end > start && <mark>{lines.slice(start, end).join("\n")}</mark>}
-        {end > start && end < lines.length ? "\n" : ""}
-        {lines.slice(end).join("\n")}
+        {changes.map(({ start, end }, i) => (
+          <Fragment key={start}>
+            {lines.slice(changes[i - 1]?.end ?? 0, start).join("")}
+            <mark data-current={i === current}>
+              {lines.slice(start, end).join("")}
+            </mark>
+          </Fragment>
+        ))}
+        {lines.slice(changes.at(-1)?.end ?? 0).join("")}
       </pre>
     </section>
   );
@@ -58,12 +67,16 @@ export function Review({
   issue: ReturnType<typeof problem>;
   back: () => void;
   go: (id: string) => void;
-  apply: (source: string) => void;
+  apply: (source: string, line: number) => void;
   saveCopy: (source: string) => void;
 }) {
   const [error, tell] = useState("");
-  const { start, oldEnd, newEnd } = changedLines(original, source);
-  const changed = source !== original;
+  const [current, select] = useState(0);
+  const columns = useMemo(
+    () => changedLines(original, source),
+    [original, source],
+  );
+  const count = columns.generated.changes.length;
   const warning =
     error ||
     issue?.message ||
@@ -76,6 +89,27 @@ export function Review({
           Back to blocks
         </button>
         <span className="fill" />
+        {count > 1 && (
+          <div className="visual-row">
+            <IconButton
+              label="Previous change"
+              textLabel="Prev"
+              onClick={() => select((current + count - 1) % count)}
+            >
+              <ChevronUp />
+            </IconButton>
+            <span role="status">
+              Change {current + 1} of {count}
+            </span>
+            <IconButton
+              label="Next change"
+              textLabel="Next"
+              onClick={() => select((current + 1) % count)}
+            >
+              <ChevronDown />
+            </IconButton>
+          </div>
+        )}
         <IconButton
           label="Download code"
           textLabel="Download"
@@ -86,10 +120,10 @@ export function Review({
         </IconButton>
         <button
           className="primary"
-          disabled={!changed || busy || !!issue}
+          disabled={!count || busy || !!issue}
           onClick={() => {
             try {
-              apply(source);
+              apply(source, columns.generated.changes[current].start + 1);
             } catch (error) {
               tell((error as Error).message);
             }
@@ -113,19 +147,17 @@ export function Review({
       <div className="visual-review">
         <Source
           title="Original source"
-          source={original}
-          start={start}
-          end={oldEnd}
+          column={columns.original}
+          current={current}
         />
         <Source
           title="Generated source"
-          source={source}
-          start={start}
-          end={newEnd}
+          column={columns.generated}
+          current={current}
         />
       </div>
       <div className="map-summary">
-        {changed
+        {count
           ? "Review the highlighted changes. Apply updates the source and records the edit in History."
           : "No changes to the source."}
       </div>

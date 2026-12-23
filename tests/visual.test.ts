@@ -91,11 +91,29 @@ test("review exports the exact file encoding or a single C cell, and checks the 
   const wide = "界".repeat(Math.ceil(MAX_FILE / 3));
   assert.throws(() => applyVisual(file, file, file.id, wide), /limit/);
   assert.throws(() => applyVisual(notebook, notebook, code.id, wide), /limit/);
-  assert.deepEqual(changedLines("a\nb", "a\nb"), {
-    start: 0,
-    oldEnd: 0,
-    newEnd: 0,
-  });
+  assert.deepEqual(changedLines("a\nb", "a\nb").original.changes, []);
+});
+
+test("review keeps unchanged lines between edits and represents blank lines, insertions and deletions", () => {
+  const before = "one\ntwo\nthree\nfour\nend\n";
+  const after = "zero\none\nthree\nfour\nend";
+  const { original, generated } = changedLines(before, after);
+  assert.deepEqual(original.changes, [
+    { start: 0, end: 0 },
+    { start: 1, end: 2 },
+    { start: 4, end: 5 },
+  ]);
+  assert.deepEqual(generated.changes, [
+    { start: 0, end: 1 },
+    { start: 2, end: 2 },
+    { start: 4, end: 5 },
+  ]);
+  assert.equal(original.lines.join(""), before);
+  assert.equal(generated.lines.join(""), after);
+  assert.deepEqual(changedLines("", "\n").generated.lines, ["\n"]);
+  assert.deepEqual(changedLines("\n", "").generated.changes, [
+    { start: 0, end: 0 },
+  ]);
 });
 
 test("source survives a visual round trip byte for byte, including C++ and unrecognized syntax", () => {
@@ -176,11 +194,9 @@ test("changing a single socket preserves unrelated comments, indentation and dec
   const next = setInput(d, port(find(d, "Operation"), 1), number("7"));
   assert.equal(emit(next.program), source.replace("5", "7"));
   assert.equal(emit(d.program), source);
-  assert.deepEqual(changedLines(source, emit(next.program)), {
-    start: 4,
-    oldEnd: 5,
-    newEnd: 5,
-  });
+  const { original, generated } = changedLines(source, emit(next.program));
+  assert.deepEqual(original.changes, [{ start: 4, end: 5 }]);
+  assert.deepEqual(generated.changes, original.changes);
   const plus = changeField(next, find(next, "Operation").id, "Operator", "+");
   assert.match(emit(plus.program), /\(n \+ 7\)/);
 });

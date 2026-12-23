@@ -30,7 +30,6 @@ import {
   sourceDownload,
   visualSource,
 } from "../../visual/document";
-import { changedLines } from "../../visual/emit";
 import { VisualEditor } from "../visual/VisualEditor";
 import { basename } from "../../paths";
 import { sameSource } from "../../workspace";
@@ -352,12 +351,11 @@ export default function CodeMap({
     showEditor(false);
     focus(undefined);
   }
-  function apply(source: string) {
+  function apply(source: string, line: number) {
     if (busy)
       throw Error("Wait for the current run to finish before applying.");
     const patch = (current: Doc) => applyVisual(doc, current, unit, source);
     const changed = patch(file);
-    const line = changedLines(visualSource(doc, unit), source).start + 1;
     if (changed !== file)
       commit((current) => (current === file ? changed : patch(current)));
     close();

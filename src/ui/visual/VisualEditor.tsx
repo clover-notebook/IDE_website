@@ -41,7 +41,7 @@ type Props = {
   line?: number;
   busy: boolean;
   onDirty: (dirty: boolean) => void;
-  apply: (source: string) => void;
+  apply: (source: string, line: number) => void;
   saveCopy: (source: string) => void;
 };
 

@@ -1,3 +1,4 @@
+import { matchItems } from "../matchItems.ts";
 import {
   isBody,
   type Block,
@@ -53,24 +54,36 @@ export function emit(node: Block, indent = 4): string {
   return render(node, 0);
 }
 
-// A changed line is shown in context. Keep the two sources separate, so
-// deletions and whitespace-only changes are inspectable too.
+export type ReviewColumn = {
+  lines: string[];
+  changes: { start: number; end: number }[];
+};
+
+// Store the line endings with the lines. A blank line or a missing final
+// newline is a real edit, and concatenating the pieces recovers the source.
+function column(source: string): ReviewColumn {
+  return { lines: source.match(/[^\n]*\n|[^\n]+$/g) ?? [], changes: [] };
+}
+
 export function changedLines(before: string, after: string) {
-  if (before === after) return { start: 0, oldEnd: 0, newEnd: 0 };
-  const old = before.split("\n"),
-    next = after.split("\n");
-  let start = 0,
-    tail = 0;
-  while (
-    start < old.length &&
-    start < next.length &&
-    old[start] === next[start]
-  )
-    start++;
-  while (
-    tail < Math.min(old.length, next.length) - start &&
-    old[old.length - 1 - tail] === next[next.length - 1 - tail]
-  )
-    tail++;
-  return { start, oldEnd: old.length - tail, newEnd: next.length - tail };
+  const original = column(before);
+  const generated = column(after);
+  if (before !== after) {
+    const matches = matchItems(original.lines, generated.lines);
+    let left = 0,
+      right = 0;
+    function record(i: number, j: number) {
+      if (i !== left || j !== right) {
+        original.changes.push({ start: left, end: i });
+        generated.changes.push({ start: right, end: j });
+      }
+      left = i + 1;
+      right = j + 1;
+    }
+    matches.forEach((j, i) => {
+      if (j >= 0) record(i, j);
+    });
+    record(original.lines.length, generated.lines.length);
+  }
+  return { original, generated };
 }

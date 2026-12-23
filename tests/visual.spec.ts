@@ -113,6 +113,57 @@ test("make an entire program visually, run it and reopen the same blocks for a r
   await expect(page.locator(".cm-content")).toContainText("6 * 7");
 });
 
+test("review visits separate changes and typed renames leave unrelated bindings intact", async ({
+  page,
+}) => {
+  const original = [
+    "int main(void) {",
+    "  int a = 1;",
+    "  int beta = 2;",
+    "  int keep = a + 1;",
+    "  return beta + keep;",
+    "}",
+    "",
+  ].join("\n");
+  await load(page, "rename.c", original);
+  await edit(page);
+  const click = (name: string) => button(page, name).click();
+  await click("Inspect beta");
+  const name = field(page, "Name");
+  await name.fill("");
+  // The first keystroke temporarily duplicates the name of the first variable.
+  await name.pressSequentially("answer");
+  await click("Inspect answer");
+  await page.keyboard.press("Control+z");
+  await expect(name).toHaveValue("beta");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(name).toHaveValue("answer");
+  await click("Review code");
+  await expect(button(page, "Back to blocks")).toBeFocused();
+  await expect
+    .poll(() => generated(page).textContent())
+    .toBe(original.replaceAll("beta", "answer"));
+  await expect(generated(page).locator("mark")).toHaveText([
+    "int answer = 2;",
+    "return answer + keep;",
+  ]);
+  await expect(dialog(page)).toContainText("Change 1 of 2");
+  await click("Next change");
+  await expect(generated(page).locator('mark[data-current="true"]')).toHaveText(
+    "return answer + keep;",
+  );
+  await click("Apply to code");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.getSelection()?.anchorNode?.parentElement?.closest(".cm-line")
+            ?.textContent,
+      ),
+    )
+    .toContain("return answer + keep;");
+});
+
 test("an existing C++ function opens from its map and edits only the chosen operand", async ({
   page,
 }) => {

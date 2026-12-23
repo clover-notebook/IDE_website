@@ -496,6 +496,7 @@ dialog:has(.code-map) header select.map-cell {
 }
 .visual-review pre {
   white-space: pre;
+  line-height: 1.6;
   flex: 1;
   min-height: 0;
   border: none;
@@ -506,11 +507,19 @@ dialog:has(.code-map) header select.map-cell {
   padding: 16px;
 }
 .visual-review mark {
+  --edit-color: var(--bad);
   color: inherit;
-  background: color-mix(in srgb, var(--bad) 17%, transparent);
+  background: color-mix(in srgb, var(--edit-color) 15%, transparent);
 }
 .visual-review section + section mark {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  --edit-color: var(--accent);
+}
+.visual-review mark[data-current="true"] {
+  box-shadow: -3px 0 var(--edit-color);
+  background: color-mix(in srgb, var(--edit-color) 24%, transparent);
+}
+.visual-review mark:empty {
+  border-left: 2px solid var(--edit-color);
 }
 @container code-map (max-width:900px) {
   .visual-toggle {
