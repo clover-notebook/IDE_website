@@ -23,6 +23,7 @@ import {
 import {
   callFor,
   createBlock,
+  numericFormat,
   reference,
   toolsFor,
   type Tool,
@@ -175,9 +176,17 @@ export function placeBlock(
   const bound =
     binding && [...variables, ...functions].find((node) => node.id === binding);
   if (binding && !bound) throw Error("Choose a name from this board.");
-  const variable = variables.find((node) =>
-    ["Variable", "Parameter", "For", "Range"].includes(node.kind),
-  );
+  const variable = variables.find((node) => {
+    if (!["Variable", "Parameter", "For", "Range"].includes(node.kind))
+      return false;
+    if (tool === "Read number" && /\bconst\b/.test(named(node, "Type")))
+      return false;
+    return (
+      cpp ||
+      (tool !== "Read number" && tool !== "Print number") ||
+      numericFormat(node, tool === "Read number")
+    );
+  });
   const target =
     tool === "Lookup" || tool === "For each" || tool === "Set item"
       ? variables.find((node) => node.kind === "Array")
@@ -204,7 +213,7 @@ export function placeBlock(
         : createBlock(
             tool,
             index,
-            name,
+            target ?? name,
             cpp,
             index.owner.get(scope.id)?.kind === "Record",
           );

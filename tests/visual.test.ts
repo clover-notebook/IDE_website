@@ -452,6 +452,34 @@ test("C++ streams, template functions, methods and range loops keep their surrou
   assert.match(emit(d.program), /std::cout << demo::add\(item\)/);
 });
 
+test("C input and output blocks choose matching numeric formats without changing existing calls", () => {
+  for (const [type, read, print = read] of [
+    ["double", "%lf", "%f"],
+    ["float", "%f"],
+    ["long double", "%Lf"],
+    ["unsigned", "%u"],
+    ["signed short int", "%hd"],
+    ["static unsigned long long int", "%llu"],
+    ["size_t", "%zu"],
+  ]) {
+    const source = `int main(void){ ${type} amount = 0; return 0; }`;
+    let frame = insert(start(draft(source).program), "Read number");
+    frame = insert(frame, "Print number");
+    const code = emit(frame.draft.program);
+    assert.ok(code.includes(`scanf("${read}", &amount);`), code);
+    assert.ok(code.includes(`printf("${print}\\n", amount);`), code);
+    assert.equal(emit(draft(code).program), code);
+  }
+  const original =
+    'int main(void){ const double fixed = 3; printf("%.1f",fixed); char *p = 0; return 0; }';
+  let frame = insert(start(draft(original).program), "Print number");
+  frame = insert(frame, "Read number");
+  const result = emit(frame.draft.program);
+  assert.ok(result.includes('printf("%.1f",fixed);'));
+  assert.ok(result.includes('printf("%f\\n", fixed);'));
+  assert.ok(result.includes('scanf("%d", &value);'));
+});
+
 test("array writes and reads have separate index inputs and follow their declaration", () => {
   for (const cpp of [false, true]) {
     let frame = insert(start(draft("").program), "Main", cpp);

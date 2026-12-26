@@ -1,3 +1,4 @@
+import { formatSpecifier } from "../editor/format.ts";
 import {
   block,
   field,
@@ -164,15 +165,43 @@ export function uniqueName(index: Index, base: string) {
   return candidate;
 }
 
+// Only choose a default C argument if we know its conversion. Never rewrite
+// an existing format string. A user may have supplied widths or other inputs.
+export function numericFormat(binding: Block, read: boolean) {
+  const declared = named(binding, "Type");
+  if (read && /\b(?:const|register|volatile)\b/.test(declared)) return;
+  if (
+    binding.kind === "Parameter" &&
+    binding.parts.some((part) => typeof part === "string" && part.includes("["))
+  )
+    return;
+  const type = declared
+    .replace(
+      /\b(?:const|volatile|static|extern|register|auto|_Thread_local)\b/g,
+      "",
+    )
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^(signed|unsigned)$/, "$1 int")
+    .replace(/^signed (?!char)/, "")
+    .replace(/(short|long) int$/, "$1");
+  if (type === "size_t") return "%zu";
+  if (!read && (type === "bool" || type === "_Bool")) return "%d";
+  return formatSpecifier(type, read);
+}
+
 // The palette builds the same model the reader produces. Starting with an
 // empty file needs no hidden source template or platform-specific runtime.
 export function createBlock(
   tool: Tool,
   index: Index,
-  variable = "value",
+  binding: string | Block = "value",
   cpp = false,
   members = false,
 ): Block {
+  const variable = typeof binding === "string" ? binding : named(binding);
+  const format = (read: boolean) =>
+    typeof binding === "string" ? "%d" : (numericFormat(binding, read) ?? "%d");
   const fresh = (base: string) => uniqueName(index, base);
   switch (tool) {
     case "Main":
@@ -284,7 +313,10 @@ export function createBlock(
         "Print",
         field("Function", "printf"),
         "(",
-        args([text("%d\n"), variable === "0" ? number() : reference(variable)]),
+        args([
+          text(format(false) + "\n"),
+          variable === "0" ? number() : reference(variable),
+        ]),
         ");",
       );
     case "Print text":
@@ -310,7 +342,7 @@ export function createBlock(
         field("Function", "scanf"),
         "(",
         args([
-          text("%d"),
+          text(format(true)),
           block("Unary", operator("&"), value(reference(variable))),
         ]),
         ");",
