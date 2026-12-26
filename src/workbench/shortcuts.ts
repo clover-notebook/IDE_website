@@ -31,6 +31,11 @@ export const shortcuts = [
   [msg("Hex viewer · Find / go to offset"), "Ctrl + F / Ctrl + G"],
   [msg("Toggle comment"), "Ctrl + /"],
   [msg("Indent / move back"), "Tab / Shift + Tab"],
+  [msg("Code map · Inspect a block"), msg("Enter / Space")],
+  [msg("Code map · Move a block"), msg("Arrow keys")],
+  [msg("Visual editor · Connect two ports"), msg("Enter / Space on each")],
+  [msg("Visual editor · Move a block"), msg("Arrows / Shift + arrows")],
+  [msg("Visual editor · Undo / redo"), "Ctrl + Z / Ctrl + Shift + Z"],
   [msg("Format code"), "Alt + Shift + F"],
   [msg("Complete"), "Ctrl + Space"],
   [

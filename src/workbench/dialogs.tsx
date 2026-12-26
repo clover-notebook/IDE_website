@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { version } from "../../package.json";
+import { supportsBlocks } from "../codeMap/model";
 import type { Target } from "../editor/symbols";
 import type { Doc, Workspace } from "../model";
 import { isNotebook, notebookName } from "../language";
@@ -65,6 +66,7 @@ export function NameDialog({
     name: string,
     folder: string,
     skipped: ReadonlySet<string>,
+    visual: boolean,
   ) => string | undefined;
 }) {
   const [name, setName] = useState(initial);
@@ -73,6 +75,12 @@ export function NameDialog({
   // Reads other files, so typing never waits for it.
   const typed = useDeferredValue(name);
   const found = useMemo(() => updates?.(typed) ?? [], [typed]);
+  const [visual, startVisual] = useState(false);
+  const offerVisual =
+    (purpose === "New file" ||
+      purpose === "New C++ file" ||
+      purpose === "New notebook") &&
+    (supportsBlocks(name.trim()) || isNotebook(name.trim()));
   const kind = purpose.endsWith("workspace")
     ? "Workspace"
     : purpose.endsWith("folder")
@@ -84,7 +92,7 @@ export function NameDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          setError(submit(name, location, skipped));
+          setError(submit(name, location, skipped, offerVisual && visual));
         }}
       >
         <label>
@@ -144,6 +152,16 @@ export function NameDialog({
               "Any file type works, such as main.c, app.cpp, list.h, lab.ccnb, lab.cppcnb or Makefile.",
             )}
           </p>
+        )}
+        {offerVisual && (
+          <label className="visual-new">
+            <input
+              type="checkbox"
+              checked={visual}
+              onChange={(event) => startVisual(event.target.checked)}
+            />
+            {t("Start with blocks in an empty file")}
+          </label>
         )}
         <PathUpdates updates={found} skipped={skipped} skip={skip} />
         {error && <p className="error">{error}</p>}

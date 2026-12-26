@@ -45,6 +45,7 @@
     "@fontsource/source-code-pro": "5.3.2",
     "@fontsource/victor-mono": "5.3.1",
     "@lezer/common": "1.5.7",
+    "@lezer/cpp": "1.1.6",
     "@lezer/highlight": "1.2.5",
     "@live-codes/clang-wasm": "0.3.0",
     "@wasm-fmt/clang-format": "23.1.7",

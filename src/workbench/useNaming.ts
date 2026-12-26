@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { newDoc, unique, type Doc, type Workspace } from "../model";
-import { notebookName, type Language } from "../language";
+import { isNotebook, notebookName, type Language } from "../language";
 import { basename, dirname, join } from "../paths";
 import {
   addFolder,
@@ -72,7 +72,7 @@ export function useNaming({
   // Shows a new workspace and keeps the current one among the others.
   openWorkspace: (workspace: Workspace) => void;
   /** With the new file, if there is one. */
-  onDone: (created?: Doc) => void;
+  onDone: (created?: Doc, visual?: boolean) => void;
 }) {
   // New items start next to the open file unless the request names a folder.
   function create(
@@ -177,6 +177,7 @@ export function useNaming({
     value: string,
     location: string,
     skipped?: ReadonlySet<string>,
+    visual = false,
   ) {
     const { purpose, target, folder = "" } = request;
     const name = value.trim();
@@ -207,13 +208,13 @@ export function useNaming({
       if (problem) return problem;
       if (purpose === "New folder") setWorkspace((old) => addFolder(old, path));
       else {
-        const doc = newDoc(path);
+        const doc = newDoc(path, visual && !isNotebook(path) ? "" : undefined);
         setWorkspace((old) => insertFile(old, doc));
         created = doc;
       }
       reveal(path);
     }
-    onDone(created);
+    onDone(created, visual);
   }
 
   function renameToCpp(target: Doc) {

@@ -4,6 +4,7 @@ import { toggleComment } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import {
   ArrowRightToLine,
+  Blocks,
   ClipboardPaste,
   Copy,
   ListTree,
@@ -12,12 +13,15 @@ import {
   Scissors,
   Search,
   WandSparkles,
+  Waypoints,
 } from "lucide-react";
 
 type Commands = {
   rename: () => void;
   definition: () => void;
   references: () => void;
+  codeMap: () => void;
+  editVisually: () => void;
   find: () => void;
   format: () => void;
   notify: Notify;
@@ -89,6 +93,12 @@ export function codeActions(
       do: commands.references,
       disabled: !commands.symbol,
     },
+    {
+      label: t("Code map"),
+      icon: <Waypoints />,
+      do: commands.codeMap,
+    },
+    { label: t("Visual editor"), icon: <Blocks />, do: commands.editVisually },
     {
       label: t("Cut"),
       key: "Ctrl X",

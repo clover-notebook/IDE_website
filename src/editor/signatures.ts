@@ -4,6 +4,9 @@ import { isHeader } from "../language.ts";
 import type { Doc } from "../model.ts";
 import { basename, resolveInclude } from "../paths.ts";
 import { includeFolders } from "../project/projectOptions.ts";
+import { declaredName } from "./declarator.ts";
+
+export { declaredName };
 
 export function declaratorId(node: SyntaxNode | null): SyntaxNode | null {
   while (node?.name.endsWith("Declarator")) node = node.firstChild;
@@ -34,18 +37,18 @@ type Source = { source: string };
 type Index = { includes: string[]; functions: Map<string, Signature> };
 const cached = new WeakMap<Source, Index>();
 
-export function declaredName(
-  n: SyntaxNode,
-  kind: "Identifier" | "TypeIdentifier" = "Identifier",
-): SyntaxNode | null {
-  if (n.name === kind) return n;
-  for (let child = n.firstChild; child; child = child.nextSibling) {
-    if (child.name === kind || child.name.endsWith("Declarator")) {
-      const name = declaredName(child, kind);
-      if (name) return name;
-    }
-  }
-  return null;
+export function librarySignature(name: string) {
+  const signature = standard?.get(name) ?? addedInC23?.get(name);
+  if (!signature) return;
+  const [result, parameters] = signature;
+  return (
+    result +
+    " " +
+    name +
+    "(" +
+    parameters.map(([display]) => display).join(", ") +
+    ")"
+  );
 }
 
 // Some headers put the result in a macro: CJSON_PUBLIC(char *) cJSON_Print(...).

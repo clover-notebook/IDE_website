@@ -2,6 +2,7 @@ import { redo, toggleComment, undo } from "@codemirror/commands";
 import { gotoLine } from "@codemirror/search";
 import {
   BookOpen,
+  Blocks,
   Camera,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -31,9 +32,11 @@ import {
   SlidersHorizontal,
   SquareTerminal,
   Trash2,
+  Waypoints,
   Workflow,
   X,
 } from "lucide-react";
+import { canMap } from "../codeMap/model";
 import { serialize, type Doc, type Settings, type Workspace } from "../model";
 import type { Runner } from "../runtime/useRunner";
 import { chooseTheme } from "../theme";
@@ -193,6 +196,18 @@ export function applicationMenus(
         key: "Shift F12",
         do: () => c.findReferences(),
         disabled: !file,
+      },
+      {
+        label: t("Code map"),
+        do: () => c.codeMap(),
+        disabled: !canMap(file),
+        icon: <Waypoints />,
+      },
+      {
+        label: t("Visual editor"),
+        do: () => c.codeMap(undefined, undefined, true),
+        disabled: !canMap(file),
+        icon: <Blocks />,
       },
       { label: t("Go to line"), do: c.editAction(gotoLine), key: "Ctrl G" },
       {

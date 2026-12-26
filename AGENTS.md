@@ -92,6 +92,8 @@ Do not edit or commit generated files. `scripts/prepare.mjs` and `scripts/parame
 | `src/ui/`                            | React components, each with its own CSS file where needed                                 |
 | `src/ui/views/`                      | One module for each type of file that is not shown as text                                |
 | `src/editor/`                        | Code intelligence and CodeMirror extensions: symbols, completion, signatures, diagnostics |
+| `src/codeMap/`, `src/ui/codeMap/`    | Static source analysis and graph layout, then the interactive diagram and SVG export     |
+| `src/visual/`, `src/ui/visual/`      | Lossless block model, source generation and editing operations, then the visual editor     |
 | `src/runtime/`                       | Compiling, running, sessions, coverage, profiler, variables, visualizer                   |
 | `src/sync/`                          | Syncing with a private repository: GitHub calls, storage format, merging                  |
 | `helper/sign-in.js`                  | The one part on a server: exchanges a GitHub sign-in code for a token                     |
@@ -158,6 +160,8 @@ Do not edit or commit generated files. `scripts/prepare.mjs` and `scripts/parame
 **How changes since a commit are shown:** a click in the Commit panel reaches `useFileChanges.ts`, which gets the committed version by its hash (`readCommitted` in `useRepository.ts`). `editor/changes.ts` marks the differences in the normal editor with `@codemirror/merge`, and `compareText.ts` finds them line by line first, because the library's own comparison gives up on long files. A notebook is compared as one Markdown text (`repositories/compare.ts`) that can't be edited.
 
 **How Rename, Go to definition and Find references work:** `symbols.ts` is the entry point. `symbolIndex.ts` reads each program, meaning a `.c` file or notebook with the workspace headers it includes. `expand.ts` expands macros while keeping where each token was written, and `cParser.ts` works out what every name refers to, including the structure a field belongs to. When a name's meaning is unclear, refuse the rename instead of guessing.
+
+**How Code map and Visual editor work.** Both parse a snapshot locally in `codeMap/map.worker.ts`. The diagram describes possible connections in the source. The editor works on a separate draft of one file or cell. Every untouched block, including unrecognized syntax, must emit the original text exactly. Keep positions separate from execution order. On Apply, check the current document again, preserve notebook output and record one change in History.
 
 **How other files follow a rename or a move:** `references/mentions.ts` finds the paths written in a file, by its type, and `references/update.ts` works out which file each one means, before and after, and how to write it now. It takes two workspaces, so every way to rename or move can use it through `changePaths` in `useNaming.ts`. An `#include` must reach the same file afterwards, which a unit test checks with random moves. When several files could be meant, the user decides.
 

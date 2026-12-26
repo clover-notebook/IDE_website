@@ -1,4 +1,5 @@
 import {
+  Blocks,
   Camera,
   Clock3,
   CloudDownload,
@@ -38,6 +39,7 @@ const icons: Record<StepKind, LucideIcon> = {
   imported: FileInput,
   received: CloudDownload,
   edited: Pencil,
+  visual: Blocks,
   formatted: WandSparkles,
   symbol: ReplaceAll,
   paths: FileSymlink,

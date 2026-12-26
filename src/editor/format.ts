@@ -25,6 +25,11 @@ const conversions = new Map(
   }),
 );
 
+// Keep the formats suggested by diagnostics and new visual blocks in sync.
+export function formatSpecifier(type: string, read: boolean) {
+  return read && type === "double" ? "%lf" : conversions.get(type);
+}
+
 function explain(fn: string, message: string) {
   const read = input.has(fn);
   if (!read && !output.has(fn)) return;
@@ -63,7 +68,7 @@ function explain(fn: string, message: string) {
     return t(
       "Use %c for one character. For a string, pass a writable buffer and limit the width to leave room for the terminator.",
     );
-  const spec = read && type === "double" ? "%lf" : conversions.get(type);
+  const spec = formatSpecifier(type, read);
   if (spec)
     return [
       t("For {type} in {name}, consider {conversion}.", {

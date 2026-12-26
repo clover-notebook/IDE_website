@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  Blocks,
   BookOpen,
   Boxes,
   FolderTree,
@@ -29,7 +30,8 @@ export type Guide = {
 };
 
 // Reads the key from the list of shortcuts, so a changed key changes here too.
-export const Key = ({ of }: { of: ShortcutName }) => keyHint(t(shortcutKey(of)));
+export const Key = ({ of }: { of: ShortcutName }) =>
+  keyHint(t(shortcutKey(of)));
 
 export const guides: Guide[] = [
   {
@@ -124,6 +126,27 @@ export const guides: Guide[] = [
       </>,
     ],
     action: { label: msg("Compiler settings"), do: (c) => c.showSettings(1) },
+  },
+  {
+    id: "visual-editor",
+    title: msg("Work with blocks"),
+    summary: msg("Go from source to a diagram and back"),
+    icon: Blocks,
+    steps: () => [
+      rich(
+        "Choose <b>Code map</b> beside the tabs. Select a function to see its callers, the values they pass and the steps in its body.",
+      ),
+      rich(
+        "Choose <b>Edit visually</b> to work on that function. For a blank board, check <b>Start with blocks in an empty file</b> when creating a file, then add <b>Main</b>.",
+      ),
+      t(
+        "Drag blocks onto the board or click to add them. Connect dots to supply values and arrows to change the order. Drag a title to move a block.",
+      ),
+      rich(
+        "Choose <b>Review code</b> to compare the sources. <b>Apply to code</b> updates the file or cell and records the change in History.",
+      ),
+    ],
+    action: { label: msg("New file"), do: (c) => c.create() },
   },
   {
     id: "visualize",
