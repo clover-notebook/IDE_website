@@ -1,3 +1,4 @@
+import { t } from "../i18n/translate.ts";
 import { pageSize } from "./board.ts";
 import { ensureIOHeader } from "./document.ts";
 import {
@@ -170,12 +171,12 @@ export function placeBlock(
       index.owner.get(scope.id)?.kind === "Record",
     ).some((s) => s.tools.includes(tool))
   )
-    throw Error("Choose a block from this palette.");
+    throw Error(t("Choose a block from this palette."));
   const pos = at ?? insertion(index, scope, frame.selected);
   const { variables, functions } = choices(index, scope, pos, socket);
   const bound =
     binding && [...variables, ...functions].find((node) => node.id === binding);
-  if (binding && !bound) throw Error("Choose a name from this board.");
+  if (binding && !bound) throw Error(t("Choose a name from this board."));
   const variable = variables.find((node) => {
     if (!["Variable", "Parameter", "For", "Range"].includes(node.kind))
       return false;
@@ -230,7 +231,7 @@ export function placeBlock(
         : node.id;
     return { ...frame, draft, selected };
   }
-  if (socket) throw Error("Choose a value block for this input.");
+  if (socket) throw Error(t("Choose a value block for this input."));
   // A helper made from the file board should be callable from main in C.
   if (tool === "Function" && at === undefined) {
     const main = scope.items.findIndex(
@@ -264,12 +265,12 @@ export function wire(frame: Frame, index: Index, a: string, b: string): Frame {
     return { ...frame, draft, selected: index.owner.get(to)!.id };
   }
   if (first === "next" && second === "before") {
-    if (from === to) throw Error("Connect two different steps.");
+    if (from === to) throw Error(t("Connect two different steps."));
     const scope = index.lists.get(frame.scope)!;
     const source = scope.items.findIndex((n) => n.id === from);
     const target = scope.items.findIndex((n) => n.id === to);
     if ((source < 0 && index.owner.get(scope.id)?.id !== from) || target < 0)
-      throw Error("Connect steps on this board.");
+      throw Error(t("Connect steps on this board."));
     const after =
       source < 0 ? frame.page * pageSize : source + (target < source ? 0 : 1);
     return {
@@ -279,7 +280,7 @@ export function wire(frame: Frame, index: Index, a: string, b: string): Frame {
       page: Math.floor(after / pageSize),
     };
   }
-  throw Error("Connect an output to an input of the same kind.");
+  throw Error(t("Connect an output to an input of the same kind."));
 }
 
 export function removeBlock(frame: Frame, index: Index, id: string): Frame {

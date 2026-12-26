@@ -1,47 +1,52 @@
+import { msg, t } from "../i18n/translate.ts";
 import { uid } from "../model.ts";
 
 // A block is a lossless template. Strings keep punctuation, comments and
 // spacing. Fields, input sockets and ordered groups are the editable pieces.
 // Positions on the canvas are deliberately independent of program meaning.
-export type Kind =
-  | "Program"
-  | "Function"
-  | "Namespace"
-  | "Record"
-  | "Stream"
-  | "Parameter"
-  | "Include"
-  | "Define"
-  | "Variable"
-  | "Array"
-  | "Assign"
-  | "Change"
-  | "Call"
-  | "Print"
-  | "Read"
-  | "If"
-  | "While"
-  | "For"
-  | "Range"
-  | "Do"
-  | "Switch"
-  | "Return"
-  | "Break"
-  | "Continue"
-  | "Comment"
-  | "Source"
-  | "Number"
-  | "Text"
-  | "Reference"
-  | "Operation"
-  | "Compare"
-  | "Logic"
-  | "Unary"
-  | "Lookup"
-  | "List"
-  | "Result"
-  | "Choose"
-  | "Expression";
+// The identifiers remain stable in the draft and across language changes.
+export const maxBlocks = 24000;
+export const kindNames = {
+  Program: msg("Program"),
+  Function: msg("Function"),
+  Namespace: msg("Namespace"),
+  Record: msg("Record"),
+  Stream: msg("Stream"),
+  Parameter: msg("Parameter"),
+  Include: msg("Include"),
+  Define: msg("Define"),
+  Variable: msg("Variable"),
+  Array: msg("Array"),
+  Assign: msg("Assign"),
+  Change: msg("Change"),
+  Call: msg("Call"),
+  Print: msg("Print"),
+  Read: msg("Read"),
+  If: msg("If"),
+  While: msg("While"),
+  For: msg("For"),
+  Range: msg("Range"),
+  Do: msg("Do"),
+  Switch: msg("Switch"),
+  Return: msg("Return||statement"),
+  Break: msg("Break"),
+  Continue: msg("Continue"),
+  Comment: msg("Comment"),
+  Source: msg("Source"),
+  Number: msg("Number"),
+  Text: msg("Text"),
+  Reference: msg("Reference"),
+  Operation: msg("Operation"),
+  Compare: msg("Compare"),
+  Logic: msg("Logic"),
+  Unary: msg("Unary"),
+  Lookup: msg("Lookup"),
+  List: msg("List"),
+  Result: msg("Result"),
+  Choose: msg("Choose"),
+  Expression: msg("Expression"),
+} as const;
+export type Kind = keyof typeof kindNames;
 
 export type Block = {
   id: string;
@@ -148,16 +153,16 @@ export function inputs(node: Block): Input[] {
       part.items.forEach((value, i) => {
         const label =
           part.role === "items"
-            ? "Item " + (i + 1)
+            ? t("Item {n}", { n: i + 1 })
             : node.kind === "Stream"
-              ? "Value " + (i + 1)
+              ? t("Value {n}", { n: i + 1 })
               : node.kind === "Print" || node.kind === "Read"
                 ? named(node, "Function") === "puts"
-                  ? "Text"
+                  ? t("Text")
                   : i === 0
-                    ? "Format"
-                    : "Value " + i
-                : "Argument " + (i + 1);
+                    ? t("Format")
+                    : t("Value {n}", { n: i })
+                : t("Argument {n}", { n: i + 1 });
         result.push(input(label, value));
       });
     }
@@ -212,7 +217,7 @@ export function indexProgram(
   const listOf = new Map<string, Group>();
   function visit(node: Block, parent?: Block, list?: Group) {
     if (nodes.has(node.id))
-      throw Error("A block cannot own itself or appear in two places.");
+      throw Error(t("A block cannot own itself or appear in two places."));
     nodes.set(node.id, node);
     if (parent) owner.set(node.id, parent);
     if (list) listOf.set(node.id, list);

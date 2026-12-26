@@ -1,5 +1,6 @@
 import { isSource, isCodeFile, isHeader } from "../language.ts";
 import { includeFolders } from "../project/projectOptions.ts";
+import { msg, t } from "../i18n/translate.ts";
 import type { Doc } from "../model.ts";
 
 // A map describes one snapshot. File and cell IDs survive moves, while symbol
@@ -14,19 +15,21 @@ export type Site = {
   text: string;
 };
 
-export type SymbolKind =
-  | "Function"
-  | "Lambda"
-  | "Prototype"
-  | "Cell"
-  | "Global"
-  | "Field"
-  | "Parameter"
-  | "Local"
-  | "Macro"
-  | "External"
-  | "Ambiguous"
-  | "Indirect";
+export const symbolKinds = {
+  Function: msg("Function"),
+  Lambda: msg("Lambda"),
+  Prototype: msg("Prototype"),
+  Cell: msg("Cell"),
+  Global: msg("Global"),
+  Field: msg("Field"),
+  Parameter: msg("Parameter"),
+  Local: msg("Local"),
+  Macro: msg("Macro"),
+  External: msg("External"),
+  Ambiguous: msg("Ambiguous"),
+  Indirect: msg("Indirect"),
+} as const;
+export type SymbolKind = keyof typeof symbolKinds;
 
 export type MapSymbol = {
   id: number;
@@ -41,36 +44,48 @@ export type MapSymbol = {
 };
 
 // Statements in source order. Depth represents nesting, never a run count.
+export const stepKinds = {
+  Declare: msg("Declare"),
+  Test: msg("Test"),
+  Loop: msg("Loop"),
+  Case: msg("Case"),
+  Else: msg("Else"),
+  Return: msg("Return||statement"),
+  Jump: msg("Jump"),
+  Call: msg("Call"),
+  Statement: msg("Statement"),
+} as const;
 export type Step = {
-  kind:
-    | "Declare"
-    | "Test"
-    | "Loop"
-    | "Case"
-    | "Else"
-    | "Return"
-    | "Jump"
-    | "Call"
-    | "Statement";
+  kind: keyof typeof stepKinds;
   depth: number;
   site: Site;
 };
 
+// Keep source fragments separate from their descriptions. The worker has no
+// language catalog, and a fragment may itself contain braces or separators.
+export type ContextPart = { message: string; code?: string };
+export const describeContext = (parts: ContextPart[]) =>
+  parts
+    .map(({ message, code }) => t(message, { code: code ?? "" }))
+    .join(" · ");
+
+export const referenceKinds = {
+  Call: msg("Call"),
+  "Indirect call": msg("Indirect call"),
+  Use: msg("Use"),
+  Write: msg("Write"),
+  Update: msg("Update"),
+  Address: msg("Address"),
+  "Write element": msg("Write element"),
+  "Update element": msg("Update element"),
+  Capture: msg("Capture"),
+} as const;
 export type Reference = {
   from: number;
   to: number;
-  kind:
-    | "Call"
-    | "Indirect call"
-    | "Use"
-    | "Write"
-    | "Update"
-    | "Address"
-    | "Write element"
-    | "Update element"
-    | "Capture";
+  kind: keyof typeof referenceKinds;
   site: Site;
-  context: string;
+  context: ContextPart[];
   // Named inputs for an unambiguous direct call. Keep the expressions as
   // written, including nested calls, without evaluating them.
   inputs?: { parameter: number; expression: string }[];

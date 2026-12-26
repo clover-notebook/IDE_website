@@ -1,3 +1,5 @@
+import { msg } from "../i18n/translate.ts";
+import type { ContextPart } from "./model.ts";
 import type { SyntaxNode } from "@lezer/common";
 import { declaredName } from "../editor/declarator.ts";
 import type { Reference } from "./model.ts";
@@ -136,7 +138,7 @@ export function expressionContext(
   call: SyntaxNode,
   text: (node: SyntaxNode) => string,
 ) {
-  let reason = "";
+  const context: ContextPart[] = [];
   for (
     let parent = call.parent;
     parent &&
@@ -144,32 +146,47 @@ export function expressionContext(
     parent.name !== "LambdaExpression";
     parent = parent.parent
   ) {
-    if (!reason) {
+    if (!context.length) {
       if (parent.name === "InitDeclarator" && parent.firstChild)
-        reason = "Initializes " + text(parent.firstChild);
+        context.push({
+          message: msg("Initializes {code}"),
+          code: text(parent.firstChild),
+        });
       if (
         parent.name === "AssignmentExpression" &&
         parent.firstChild &&
         call.from >= parent.firstChild.to
       )
-        reason = "Assignment to " + text(parent.firstChild);
+        context.push({
+          message: msg("Assignment to {code}"),
+          code: text(parent.firstChild),
+        });
       if (
         parent.name === "ArgumentList" &&
         parent.parent?.name === "CallExpression" &&
         parent.parent.firstChild
       )
-        reason = "Argument to " + text(parent.parent.firstChild);
-      if (parent.name === "ReturnStatement") reason = "Return value";
-      if (parent.name === "ConditionClause") reason = "Condition";
+        context.push({
+          message: msg("Argument to {code}"),
+          code: text(parent.parent.firstChild),
+        });
+      if (parent.name === "ReturnStatement")
+        context.push({ message: msg("Return value") });
+      if (parent.name === "ConditionClause")
+        context.push({ message: msg("Condition") });
     }
     if (parent.name === "IfStatement") {
       const condition = parent.getChild("ConditionClause");
       if (condition && call.from >= condition.to) {
         const otherwise = parent.getChild("else");
-        const branch = otherwise && call.from >= otherwise.to ? "else of " : "";
-        return [reason, branch + "if " + text(condition)]
-          .filter(Boolean)
-          .join(" · ");
+        context.push({
+          message:
+            otherwise && call.from >= otherwise.to
+              ? msg("else of if {code}")
+              : msg("if {code}"),
+          code: text(condition),
+        });
+        break;
       }
     }
     if (
@@ -179,12 +196,15 @@ export function expressionContext(
         "WhileStatement",
         "DoStatement",
       ].includes(parent.name)
-    )
-      return [reason, "In " + text(parent.firstChild!) + " loop"]
-        .filter(Boolean)
-        .join(" · ");
+    ) {
+      context.push({
+        message: msg("In {code} loop"),
+        code: text(parent.firstChild!),
+      });
+      break;
+    }
   }
-  return reason;
+  return context;
 }
 
 export function access(node: SyntaxNode): Reference["kind"] {

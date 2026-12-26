@@ -1,3 +1,4 @@
+import { t, msg, plural } from "../i18n/translate.ts";
 import type { Point, Box } from "../codeMap/layout.ts";
 import { available, hasCounter, type Draft } from "./edit.ts";
 import { emit } from "./emit.ts";
@@ -6,6 +7,7 @@ import {
   groups,
   inputs,
   isBody,
+  kindNames,
   named,
   type Block,
   type Group,
@@ -44,25 +46,25 @@ const gap = 46,
   branchesGap = 26;
 const spacing = 62;
 const names: Record<string, string> = {
-  "+": "Add",
-  "-": "Subtract",
-  "*": "Multiply",
-  "/": "Divide",
-  "%": "Remainder",
-  "==": "Equal",
-  "!=": "Not equal",
-  "<": "Less than",
-  ">": "Greater than",
-  "<=": "At most",
-  ">=": "At least",
-  "&&": "And",
-  "||": "Or",
+  "+": msg("Add||operation"),
+  "-": msg("Subtract"),
+  "*": msg("Multiply"),
+  "/": msg("Divide"),
+  "%": msg("Remainder"),
+  "==": msg("Equal"),
+  "!=": msg("Not equal"),
+  "<": msg("Less than"),
+  ">": msg("Greater than"),
+  "<=": msg("At most"),
+  ">=": msg("At least"),
+  "&&": msg("And"),
+  "||": msg("Or"),
 };
 
 export function title(node: Block) {
   switch (node.kind) {
     case "Program":
-      return "Program";
+      return t("Program");
     case "Function":
       return named(node) + "()";
     case "Variable":
@@ -71,36 +73,38 @@ export function title(node: Block) {
     case "Parameter":
     case "Namespace":
     case "Record":
-      return named(node) || node.kind;
+      return named(node) || t(kindNames[node.kind]);
     case "Print":
-      return named(node, "Function") === "puts" ? "Print text" : "Print";
+      return named(node, "Function") === "puts" ? t("Print text") : t("Print");
     case "Result":
     case "Call":
       return named(node, "Function") + "()";
     case "Assign":
       return named(node, "Target")
-        ? "Set " + named(node, "Target")
-        : "Set item";
+        ? t("Set {target}", { target: named(node, "Target") })
+        : t("Set item");
     case "Change":
-      return (named(node, "Target") || "Item") + named(node, "Operator");
+      return (named(node, "Target") || t("Item")) + named(node, "Operator");
     case "Operation":
     case "Compare":
     case "Logic":
-      return names[named(node, "Operator")] ?? node.kind;
+      return t(names[named(node, "Operator")] ?? kindNames[node.kind]);
     case "Reference":
-      return "Get " + named(node, "Variable");
+      return t("Get {name}", { name: named(node, "Variable") });
     case "Lookup":
-      return "List item";
+      return t("List item");
     case "For":
-      return hasCounter(node) ? "For · " + named(node) : "For loop";
+      return hasCounter(node)
+        ? t("For · {name}", { name: named(node) })
+        : t("For loop");
     case "Range":
-      return "For each · " + named(node);
+      return t("For each · {name}", { name: named(node) });
     case "Stream":
       return named(node, "Stream");
     case "Do":
-      return "Do while";
+      return t("Do while");
     default:
-      return node.kind;
+      return t(kindNames[node.kind]);
   }
 }
 
@@ -128,11 +132,11 @@ function caption(node: Block) {
         .trim()
         .slice(0, 100);
     case "Reference":
-      return "Variable";
+      return t("Variable");
     case "Result":
-      return "Function result";
+      return t("Function result");
     case "List":
-      return inputs(node).length + " items";
+      return plural(inputs(node).length, "{count} item", "{count} items");
     case "Unary":
       return named(node, "Operator");
     default:
@@ -147,12 +151,12 @@ export function scopes(index: Index) {
       const owner: Block = index.owner.get(current.id)!;
       const label =
         owner.kind === "Program"
-          ? current.label
+          ? t(current.label)
           : owner.kind === "Function" || owner.kind === "Namespace"
             ? title(owner)
             : title(owner) +
               " · " +
-              current.label +
+              t(current.label) +
               (owner.line ? " L" + owner.line : "");
       labels.unshift(label);
       current = index.listOf.get(owner.id);
@@ -172,9 +176,9 @@ function card(node: Block, role: Card["role"], scope: Group): Card {
   const subtitle = start
     ? node.kind === "Program"
       ? scope.role === "file"
-        ? "File scope"
-        : "Code cell"
-      : scope.label
+        ? t("File scope")
+        : t("Code cell")
+      : t(scope.label)
     : caption(node);
   const count = values.length + parameters.length;
   const more = Math.max(0, count - 8);
@@ -190,7 +194,7 @@ function card(node: Block, role: Card["role"], scope: Group): Card {
   return {
     node,
     role,
-    title: start ? "Start · " + title(node) : title(node),
+    title: start ? t("Start · {name}", { name: title(node) }) : title(node),
     subtitle,
     width: role === "step" || start ? width : valueWidth,
     height,

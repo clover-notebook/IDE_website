@@ -22,6 +22,7 @@ import {
   fields,
   groups,
   inputs,
+  maxBlocks,
   named,
   validNumber,
   type Block,
@@ -88,10 +89,20 @@ test("review exports the exact file encoding or a single C cell, and checks the 
     name: "run.cell-2.c",
     bytes: new TextEncoder().encode("a--;"),
   });
+  const cpp = newDoc("lib/run.cppcnb");
+  assert.equal(
+    sourceDownload(cpp, cpp.cells![0].id, "std::cout << 7;").name,
+    "run.cell-1.cpp",
+  );
   const wide = "界".repeat(Math.ceil(MAX_FILE / 3));
   assert.throws(() => applyVisual(file, file, file.id, wide), /limit/);
   assert.throws(() => applyVisual(notebook, notebook, code.id, wide), /limit/);
   assert.deepEqual(changedLines("a\nb", "a\nb").original.changes, []);
+});
+
+test("the block limit covers parameters even without any statements in the body", () => {
+  const source = "void test(" + "int,".repeat(maxBlocks) + "int) {}";
+  assert.throws(() => readProgram(source), /Too many blocks/);
 });
 
 test("review keeps unchanged lines between edits and represents blank lines, insertions and deletions", () => {

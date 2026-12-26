@@ -1,3 +1,4 @@
+import { t, plural } from "../../i18n/translate.ts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -23,7 +24,7 @@ import { arrangeBoard, pageSize, scopes } from "../../visual/board";
 import { problem } from "../../visual/document";
 import { indexDraft } from "../../visual/edit";
 import { emit } from "../../visual/emit";
-import { bodies, type Block, type Group } from "../../visual/model";
+import { bodies, maxBlocks, type Block, type Group } from "../../visual/model";
 import { IconButton } from "../common";
 import { BoardView } from "./Board";
 import type { BoardMemory } from "./useBoard";
@@ -48,15 +49,17 @@ type Props = {
 function guidance(port?: string) {
   switch (port?.split(":")[0]) {
     case "input":
-      return "Choose a value from Blocks or connect an output.";
+      return t("Choose a value from Blocks or connect an output.");
     case "value":
-      return "Choose an input for this value.";
+      return t("Choose an input for this value.");
     case "next":
-      return "Choose the top arrow of the step to run next.";
+      return t("Choose the top arrow of the step to run next.");
     case "before":
-      return "Choose the bottom arrow of the preceding step.";
+      return t("Choose the bottom arrow of the preceding step.");
     default:
-      return "Drag titles to arrange · Connect dots for values and arrows for order";
+      return t(
+        "Drag titles to arrange · Connect dots for values and arrows for order",
+      );
   }
 }
 
@@ -126,11 +129,13 @@ export function VisualEditor({
       if (next.draft === draft) return;
       const check = indexDraft(next.draft);
       if (
-        check.nodes.size > 24000 ||
+        check.nodes.size > maxBlocks ||
         emit(next.draft.program, indent).length > 2 * 1024 * 1024
       )
         throw Error(
-          "This change exceeds the visual editor limit. Split the program into smaller files.",
+          t(
+            "This change exceeds the visual editor limit. Split the program into smaller files.",
+          ),
         );
       if (!typing || typing !== log.typing)
         log.past = [...log.past.slice(-79), frame];
@@ -242,18 +247,18 @@ export function VisualEditor({
           onClick={() => setPanel(panel === "blocks" ? "none" : "blocks")}
         >
           <Blocks />
-          Blocks
+          {t("Blocks")}
         </button>
         <IconButton
-          label="Up one board"
-          textLabel="Up"
+          label={t("Up one board")}
+          textLabel={t("Up")}
           disabled={scope.id === bodies(draft.program)[0].id}
           onClick={() => go(startNode.id)}
         >
           <ArrowUp />
         </IconButton>
         <select
-          aria-label="Current board"
+          aria-label={t("Current board")}
           value={scope.id}
           onChange={(event) => open(index.lists.get(event.target.value)!)}
         >
@@ -266,8 +271,8 @@ export function VisualEditor({
         {pages > 1 && (
           <div className="visual-row">
             <IconButton
-              label="Previous steps"
-              textLabel="Prev"
+              label={t("Previous steps")}
+              textLabel={t("Prev")}
               disabled={page === 0}
               onClick={() => open(scope, page - 1)}
             >
@@ -275,8 +280,8 @@ export function VisualEditor({
             </IconButton>
             {page + 1}/{pages}
             <IconButton
-              label="Next steps"
-              textLabel="Next"
+              label={t("Next steps")}
+              textLabel={t("Next")}
               disabled={page + 1 >= pages}
               onClick={() => open(scope, page + 1)}
             >
@@ -293,19 +298,19 @@ export function VisualEditor({
           }
         >
           <SlidersHorizontal />
-          Properties
+          {t("Properties")}
         </button>
         <IconButton
-          label="Undo visual change"
-          textLabel="Undo"
+          label={t("Undo visual change")}
+          textLabel={t("Undo")}
           disabled={!history.current.past.length}
           onClick={() => step(false)}
         >
           <Undo2 />
         </IconButton>
         <IconButton
-          label="Redo visual change"
-          textLabel="Redo"
+          label={t("Redo visual change")}
+          textLabel={t("Redo")}
           disabled={!history.current.future.length}
           onClick={() => step(true)}
         >
@@ -317,14 +322,15 @@ export function VisualEditor({
           onClick={() => showReview(true)}
         >
           <Braces />
-          Review code
+          {t("Review code")}
         </button>
       </div>
       {incomplete && (
         <div className="map-warning">
           <TriangleAlert />
-          Some syntax is incomplete or unrecognized. Check source blocks in the
-          review.
+          {t(
+            "Some syntax is incomplete or unrecognized. Check source blocks in the review.",
+          )}
         </div>
       )}
       <div className="visual-panes">
@@ -362,15 +368,15 @@ export function VisualEditor({
       </div>
       <div className="map-summary visual-summary">
         <span className={dirty ? "mint" : ""}>
-          {dirty ? "Draft" : "Original"} · {board.total}{" "}
-          {board.total === 1 ? "step" : "steps"}
+          {dirty ? t("Draft") : t("Original")} ·{" "}
+          {plural(board.total, "{count} step", "{count} steps")}
         </span>
         {loose > 0 && (
           <button
             className="warning"
             onClick={() => go(draft.loose[0].node.id)}
           >
-            {loose} unconnected
+            {t("{number} unconnected", { number: loose })}
           </button>
         )}
         <span className="fill" />
@@ -385,8 +391,8 @@ export function VisualEditor({
         )}
         {(pending || message) && (
           <IconButton
-            label="Cancel connection or dismiss message"
-            textLabel="Cancel"
+            label={t("Cancel connection or dismiss message")}
+            textLabel={t("Cancel")}
             onClick={() => {
               choosePort(undefined);
               tell("");

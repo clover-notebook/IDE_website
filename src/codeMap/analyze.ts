@@ -1,3 +1,4 @@
+import { t, msg } from "../i18n/translate.ts";
 import { isSource } from "../language.ts";
 import { resolveInclude } from "../paths.ts";
 import {
@@ -31,7 +32,9 @@ export function analyze(sources: MapSource[]): CodeGraph {
         (remaining -= encoder.encode(unit.source).length) < 0
       )
         throw Error(
-          "The map supports up to 2 MiB of source. Select fewer files or a smaller document.",
+          t(
+            "The map supports up to 2 MiB of source. Select fewer files or a smaller document.",
+          ),
         );
     }
     const parsed = readDocument(doc, warnings, budget);
@@ -174,10 +177,10 @@ export function analyze(sources: MapSource[]): CodeGraph {
             target === null ? "Ambiguous" : indirect ? "Indirect" : "External",
           declaration:
             target === null
-              ? "Multiple possible targets"
+              ? msg("Multiple possible targets")
               : indirect
-                ? "Target depends on the expression"
-                : "No definition in this map",
+                ? msg("Target depends on the expression")
+                : msg("No definition in this map"),
         });
       }
     } else if (kind === "Call") {

@@ -1,3 +1,4 @@
+import { t, msg } from "../i18n/translate.ts";
 import { uid } from "../model.ts";
 import {
   bodies,
@@ -76,7 +77,7 @@ export function updateNode(
   update: (node: Block) => Block,
 ): Draft {
   const index = indexDraft(draft);
-  if (!index.nodes.has(id)) throw Error("Choose a block on this board.");
+  if (!index.nodes.has(id)) throw Error(t("Choose a block on this board."));
   return transform(draft, index, [id], (node) =>
     node.id === id ? update(node) : node,
   );
@@ -89,7 +90,7 @@ export function updateGroup(
 ) {
   const index = indexDraft(draft);
   const owner = index.owner.get(id);
-  if (!owner) throw Error("Choose a destination for this block.");
+  if (!owner) throw Error(t("Choose a destination for this block."));
   return transform(draft, index, [owner.id], (node) =>
     node.id !== owner.id
       ? node
@@ -151,9 +152,9 @@ function insert(list: Group, at: number, node: Block): Group {
 
 function remove(list: Group, id: string): Group {
   const at = list.items.findIndex((n) => n.id === id);
-  if (at < 0) throw Error("Choose a block in this sequence.");
+  if (at < 0) throw Error(t("Choose a block in this sequence."));
   if (list.separator && list.items.length === 1)
-    throw Error("Keep at least one value on a stream.");
+    throw Error(t("Keep at least one value on a stream."));
   const items = list.items.toSpliced(at, 1);
   const gaps = items.length
     ? list.gaps?.toSpliced(at === 0 ? 1 : at, 1)
@@ -169,17 +170,17 @@ function remove(list: Group, id: string): Group {
 export function add(draft: Draft, listId: string, node: Block, at?: number) {
   return updateGroup(draft, listId, (list) => {
     if (isBody(list) && (isValue(node) || node.kind === "Parameter"))
-      throw Error("Connect this value to an input socket.");
+      throw Error(t("Connect this value to an input socket."));
     if (
       !isBody(list) &&
       (list.role === "parameters" ? node.kind !== "Parameter" : !isValue(node))
     )
-      throw Error("Choose a compatible value.");
+      throw Error(t("Choose a compatible value."));
     if (
       node.kind === "Function" &&
       list.items.some((n) => n.kind === "Function" && named(n) === named(node))
     )
-      throw Error("This function already exists. Open its body to edit it.");
+      throw Error(t("This function already exists. Open its body to edit it."));
     return insert(list, at ?? list.items.length, node);
   });
 }
@@ -190,13 +191,13 @@ export function discard(draft: Draft, id: string): Draft {
   if (list) return updateGroup(draft, list.id, (items) => remove(items, id));
   if (draft.loose.some((entry) => entry.node.id === id))
     return { ...draft, loose: draft.loose.filter((p) => p.node.id !== id) };
-  throw Error("Replace the value at its input or disconnect its wire.");
+  throw Error(t("Replace the value at its input or disconnect its wire."));
 }
 
 export function duplicate(draft: Draft, id: string) {
   const index = indexDraft(draft),
     list = index.listOf.get(id);
-  if (!list) throw Error("Choose a block to duplicate.");
+  if (!list) throw Error(t("Choose a block to duplicate."));
   const node = copy(index.nodes.get(id)!);
   const at = list.items.findIndex((n) => n.id === id);
   if (
@@ -219,9 +220,9 @@ export function move(draft: Draft, id: string, groupId: string, at: number) {
   const source = index.listOf.get(id),
     dest = index.lists.get(groupId);
   if (!source || !dest || source.role !== dest.role)
-    throw Error("Move this block within a compatible sequence.");
+    throw Error(t("Move this block within a compatible sequence."));
   if (contains(index, id, groupId))
-    throw Error("A block cannot contain itself.");
+    throw Error(t("A block cannot contain itself."));
   const from = source.items.findIndex((n) => n.id === id);
   const node = source.items[from];
   if (source === dest) {
@@ -235,7 +236,7 @@ export function move(draft: Draft, id: string, groupId: string, at: number) {
 
 export function addElse(node: Block): Block {
   if (node.kind !== "If" || bodies(node).length !== 1)
-    throw Error("This branch already has an else arm.");
+    throw Error(t("This branch already has an else arm."));
   const parts = node.parts.map((part) =>
     typeof part !== "string" && part.tag === "group" && part.braces === "single"
       ? { ...part, braces: "braced" as const, gaps: undefined }
@@ -243,7 +244,7 @@ export function addElse(node: Block): Block {
   );
   return {
     ...node,
-    parts: [...parts, " else ", group("flow", "Else", [], "braced")],
+    parts: [...parts, " else ", group("flow", msg("Else"), [], "braced")],
   };
 }
 
@@ -252,11 +253,11 @@ export function addValue(node: Block): Block {
     inputs(node).length ||
     !["Variable", "Array", "Return"].includes(node.kind)
   )
-    throw Error("This block already has a value.");
+    throw Error(t("This block already has a value."));
   const parts = node.parts.slice();
   const last = parts.pop();
   if (typeof last !== "string" || !last.endsWith(";"))
-    throw Error("Edit this incomplete statement as text.");
+    throw Error(t("Edit this incomplete statement as text."));
   const socket: Part = {
     tag: "input",
     label: "Value",
@@ -279,7 +280,7 @@ export function removeValue(node: Block): Block {
     (part) => typeof part !== "string" && part.tag === "input",
   );
   if (at < 0 || !["Variable", "Array", "Return"].includes(node.kind))
-    throw Error("This value is required.");
+    throw Error(t("This value is required."));
   const parts = node.parts.toSpliced(at, 1);
   const before = parts[at - 1];
   if (typeof before === "string")
@@ -462,13 +463,13 @@ function replaceInput(
   if (index.lists.get(socket)?.role === "items")
     return add(draft, socket, value);
   if (!parent || !inputs(parent).some((p) => p.value.id === socket))
-    throw Error("Choose an input socket.");
-  if (!isValue(value)) throw Error("Only a value can be connected here.");
+    throw Error(t("Choose an input socket."));
+  if (!isValue(value)) throw Error(t("Only a value can be connected here."));
   if (
     value.kind === "List" &&
     !["Variable", "Array", "List", "Result", "Call"].includes(parent.kind)
   )
-    throw Error("Connect a list to an array or a compatible initializer.");
+    throw Error(t("Connect a list to an array or a compatible initializer."));
   const next = grouped(value);
   return updateNode(draft, socket, () => next);
 }
@@ -484,21 +485,21 @@ export function connect(draft: Draft, from: string, socket: string) {
     !source ||
     (!index.nodes.has(socket) && index.lists.get(socket)?.role !== "items")
   )
-    throw Error("Choose two sockets in this program.");
+    throw Error(t("Choose two sockets in this program."));
   if (
     (source.kind !== "Function" &&
       !hasCounter(source) &&
       contains(index, from, socket)) ||
     contains(index, socket, from)
   )
-    throw Error("A value cannot depend on itself.");
+    throw Error(t("A value cannot depend on itself."));
   let value: Block;
   const loose = index.detached.has(from);
   const destination = available(index, socket);
   if (isBinding(source) || hasCounter(source)) {
     if (destination.get(named(source)) !== source)
       throw Error(
-        "This name is out of scope. Place its declaration before the input.",
+        t("This name is out of scope. Place its declaration before the input."),
       );
     value =
       source.kind === "Function"
@@ -513,13 +514,13 @@ export function connect(draft: Draft, from: string, socket: string) {
       if (key) {
         const name = named(node, key);
         if (previous.has(name) && previous.get(name) !== destination.get(name))
-          throw Error(name + " is out of scope at this input.");
+          throw Error(t("{name} is out of scope at this input.", { name }));
       }
       children(node).forEach(check);
     };
     check(source);
     value = loose ? source : copy(source);
-  } else throw Error("Use a variable, parameter or expression output.");
+  } else throw Error(t("Use a variable, parameter or expression output."));
   const changed = replaceInput(draft, index, socket, value);
   return { ...changed, loose: changed.loose.filter((p) => p.node.id !== from) };
 }

@@ -1,3 +1,4 @@
+import { t } from "../i18n/translate.ts";
 import type { SyntaxNode } from "@lezer/common";
 import type { Site, Step } from "./model.ts";
 
@@ -21,7 +22,7 @@ export function readSteps(
       const text = snippet(start.from, end);
       if (!text) return;
       if (steps.length >= remaining)
-        throw Error("Too many statements to map. Try a smaller document.");
+        throw Error(t("Too many statements to map. Try a smaller document."));
       steps.push({
         kind,
         depth,

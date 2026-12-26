@@ -1,3 +1,4 @@
+import { t, msg } from "../i18n/translate.ts";
 import { parser } from "@lezer/cpp";
 import type { SyntaxNode } from "@lezer/common";
 import { Text } from "@codemirror/state";
@@ -5,7 +6,8 @@ import { declaredName } from "../editor/declarator.ts";
 import { functionName, parameterList } from "../codeMap/syntax.ts";
 import { emit } from "./emit.ts";
 import {
-  block,
+  block as makeBlock,
+  maxBlocks,
   field,
   group,
   input,
@@ -38,10 +40,19 @@ const slot = ({ from, to }: Span, part: Part): Slot => ({ from, to, part });
 // Even unfinished input must survive going into and out of the editor.
 export function readProgram(source: string, cell = false) {
   if (source.length > 2 * 1024 * 1024)
-    throw Error("Open a smaller file or cell to edit it visually.");
+    throw Error(t("Open a smaller file or cell to edit it visually."));
   const lines = Text.of(source.split("\n"));
   const tree = parser.parse(source + "\n");
-  let remaining = 24000;
+  // Count every block, including parameters, recovery fragments and the
+  // program root. Apply the same bound to imported and user-built graphs.
+  let remaining = maxBlocks;
+  function block(kind: Kind, ...parts: Part[]) {
+    if (--remaining < 0)
+      throw Error(
+        t("Too many blocks to edit at once. Open a smaller file or cell."),
+      );
+    return makeBlock(kind, ...parts);
+  }
   let incomplete = false;
   tree.iterate({
     enter(n) {
@@ -145,7 +156,7 @@ export function readProgram(source: string, cell = false) {
         entries.push({
           span,
           child: params
-            ? block("Parameter", field("Type", text(span), "type"))
+            ? block("Parameter", field(msg("Type"), text(span), "type"))
             : verbatim(span, true),
         });
       } else if (params) {
@@ -155,12 +166,12 @@ export function readProgram(source: string, cell = false) {
           ? [
               property(
                 trim({ from: child.from, to: name.from }),
-                "Type",
+                msg("Type"),
                 "type",
               ),
-              property(name, "Name", "name"),
+              property(name, msg("Name"), "name"),
             ]
-          : [property(child, "Type", "type")];
+          : [property(child, msg("Type"), "type")];
         entries.push({ span, child: template(child, "Parameter", slots) });
       } else entries.push({ span, child: expression(child) });
     }
@@ -196,17 +207,13 @@ export function readProgram(source: string, cell = false) {
     return template(
       statement ?? node,
       kind,
-      [property(name, "Function"), argumentsList(args, "arguments")],
+      [property(name, msg("Function")), argumentsList(args, "arguments")],
       !statement,
     );
   }
   const socket = (node: SyntaxNode, label: string) =>
     slot(node, input(label, expression(node)));
   function expression(node: SyntaxNode): Block {
-    if (--remaining < 0)
-      throw Error(
-        "Too many blocks to edit at once. Open a smaller file or cell.",
-      );
     const raw = text(node);
     const parts = operands(node);
     switch (node.name) {
@@ -215,14 +222,16 @@ export function readProgram(source: string, cell = false) {
       case "False":
       case "Boolean":
         if (!validNumber(raw)) return verbatim(node, true);
-        return template(node, "Number", [property(node, "Value", "number")]);
+        return template(node, "Number", [
+          property(node, msg("Value"), "number"),
+        ]);
       case "String":
         // Preserve C-specific escapes that JSON cannot round-trip.
         try {
           const value = JSON.parse(raw);
           if (typeof value === "string" && JSON.stringify(value) === raw)
             return template(node, "Text", [
-              slot(node, field("Text", value, "text")),
+              slot(node, field(msg("Text"), value, "text")),
             ]);
         } catch {
           /* Leave the original literal editable as an expression. */
@@ -230,7 +239,7 @@ export function readProgram(source: string, cell = false) {
         break;
       case "Identifier":
       case "ScopedIdentifier":
-        return template(node, "Reference", [property(node, "Variable")]);
+        return template(node, "Reference", [property(node, msg("Variable"))]);
       case "CallExpression":
         return call(node);
       case "InitializerList":
@@ -266,9 +275,9 @@ export function readProgram(source: string, cell = false) {
           node,
           kind,
           [
-            socket(left, "Left"),
-            property(op, "Operator", "operator"),
-            socket(right, "Right"),
+            socket(left, msg("Left")),
+            property(op, msg("Operator"), "operator"),
+            socket(right, msg("Right")),
           ],
           true,
         );
@@ -282,7 +291,10 @@ export function readProgram(source: string, cell = false) {
           return template(
             node,
             "Unary",
-            [property(op, "Operator", "operator"), socket(operand, "Value")],
+            [
+              property(op, msg("Operator"), "operator"),
+              socket(operand, msg("Value")),
+            ],
             true,
           );
         break;
@@ -292,7 +304,7 @@ export function readProgram(source: string, cell = false) {
           return template(
             node,
             "Lookup",
-            [socket(parts[0], "Array"), socket(parts[2], "Index")],
+            [socket(parts[0], msg("Array")), socket(parts[2], msg("Index"))],
             true,
           );
         break;
@@ -302,9 +314,9 @@ export function readProgram(source: string, cell = false) {
             node,
             "Choose",
             [
-              socket(parts[0], "Condition"),
-              socket(parts[1], "Yes"),
-              socket(parts[2], "No"),
+              socket(parts[0], msg("Condition")),
+              socket(parts[1], msg("Yes")),
+              socket(parts[2], msg("No")),
             ],
             true,
           );
@@ -337,7 +349,7 @@ export function readProgram(source: string, cell = false) {
     );
     items.separator = direction === "<<" ? " << " : " >> ";
     return template(span, "Stream", [
-      property(node, "Stream"),
+      property(node, msg("Stream")),
       slot(bounds, items),
     ]);
   }
@@ -361,8 +373,8 @@ export function readProgram(source: string, cell = false) {
     const type = trim({ from: node.from, to: name.from });
     if (!text(type) || /[{}();]/.test(text(type))) return verbatim(node);
     const slots = [
-      property(type, "Type", "type"),
-      property(name, "Name", "name"),
+      property(type, msg("Type"), "type"),
+      property(name, msg("Name"), "name"),
     ];
     const array = base.name === "ArrayDeclarator";
     if (array) {
@@ -370,7 +382,7 @@ export function readProgram(source: string, cell = false) {
         from: base.getChild("[")?.to ?? base.from,
         to: base.getChild("]")?.from ?? base.to,
       });
-      slots.push(property(size, "Size"));
+      slots.push(property(size, msg("Size")));
     }
     if (
       init &&
@@ -389,13 +401,13 @@ export function readProgram(source: string, cell = false) {
         !source.slice(base.to, last.from).includes("=")
       )
         slots.push(argumentsList(last, "items"));
-      else slots.push(socket(last, "Value"));
+      else slots.push(socket(last, msg("Value")));
     } else if (
       node.name === "FieldDeclaration" &&
       parts.at(-1)!.from >= base.to &&
       source.slice(base.to, parts.at(-1)!.from).trim() === "="
     )
-      slots.push(socket(parts.at(-1)!, "Value"));
+      slots.push(socket(parts.at(-1)!, msg("Value")));
     return template(node, array ? "Array" : "Variable", slots);
   }
 
@@ -403,30 +415,28 @@ export function readProgram(source: string, cell = false) {
     if (target.name === "SubscriptExpression") {
       const parts = operands(target);
       if (parts.length === 4)
-        return [socket(parts[0], "Array"), socket(parts[2], "Index")];
+        return [socket(parts[0], msg("Array")), socket(parts[2], msg("Index"))];
     }
-    return [property(target, "Target")];
+    return [property(target, msg("Target"))];
   }
 
   function statement(node: SyntaxNode, span: Span): Block {
-    if (--remaining < 0)
-      throw Error(
-        "Too many blocks to edit at once. Open a smaller file or cell.",
-      );
     const parts = operands(node);
     if (comment(node))
-      return template(span, "Comment", [property(span, "Comment", "code")]);
+      return template(span, "Comment", [
+        property(span, msg("Comment"), "code"),
+      ]);
     if (node.name === "PreprocDirective") {
       const header =
         node.getChild("SystemLibString") ?? node.getChild("String");
       if (header && node.getChild("#include"))
-        return template(span, "Include", [property(header, "Header")]);
+        return template(span, "Include", [property(header, msg("Header"))]);
       const name = node.getChild("Identifier"),
         value = node.getChild("PreprocArg");
       if (name && node.getChild("#define") && value && !node.getChild("("))
         return template(span, "Define", [
-          property(name, "Name", "name"),
-          property(trim(value), "Value"),
+          property(name, msg("Name"), "name"),
+          property(trim(value), msg("Value")),
         ]);
     }
     if (node.name === "TemplateDeclaration") {
@@ -448,8 +458,8 @@ export function readProgram(source: string, cell = false) {
         name = node.getChild("TypeIdentifier");
       if (members && name && text(members).endsWith("}"))
         return template(span, "Record", [
-          property(name, "Name", "name"),
-          bodySlot(members, "Members", true),
+          property(name, msg("Name"), "name"),
+          bodySlot(members, msg("Members"), true),
         ]);
     }
     if (node.name === "NamespaceDefinition") {
@@ -457,8 +467,8 @@ export function readProgram(source: string, cell = false) {
         name = node.getChild("Identifier");
       if (body && name)
         return template(span, "Namespace", [
-          property(name, "Name", "name"),
-          bodySlot(body, "Contents", true),
+          property(name, msg("Name"), "name"),
+          bodySlot(body, msg("Contents"), true),
         ]);
     }
     if (node.name === "FunctionDefinition") {
@@ -475,12 +485,16 @@ export function readProgram(source: string, cell = false) {
         return verbatim(span);
       const result = trim({ from: node.from, to: name.from });
       const slots = [
-        property(name, "Name", name.name === "Identifier" ? "name" : "plain"),
+        property(
+          name,
+          msg("Name"),
+          name.name === "Identifier" ? "name" : "plain",
+        ),
         argumentsList(params, "parameters"),
-        bodySlot(body, "Body"),
+        bodySlot(body, msg("Body")),
       ];
       if (result.from < result.to)
-        slots.push(property(result, "Return type", "type"));
+        slots.push(property(result, msg("Return type"), "type"));
       return template(span, "Function", slots);
     }
     if (node.name === "Declaration" || node.name === "FieldDeclaration")
@@ -498,8 +512,8 @@ export function readProgram(source: string, cell = false) {
         if (operatorKinds.Assign.includes(text(op)))
           return template(span, "Assign", [
             ...targetSlots(left),
-            property(op, "Operator", "operator"),
-            socket(right, "Value"),
+            property(op, msg("Operator"), "operator"),
+            socket(right, msg("Value")),
           ]);
       }
       if (exp.name === "UpdateExpression" && args.length === 2) {
@@ -508,7 +522,7 @@ export function readProgram(source: string, cell = false) {
         if (op && target)
           return template(span, "Change", [
             ...targetSlots(target),
-            property(op, "Operator", "operator"),
+            property(op, msg("Operator"), "operator"),
           ]);
       }
     }
@@ -516,7 +530,7 @@ export function readProgram(source: string, cell = false) {
       return template(
         span,
         "Return",
-        parts[1] ? [socket(parts[1], "Value")] : [],
+        parts[1] ? [socket(parts[1], msg("Value"))] : [],
       );
     if (node.name === "BreakStatement") return template(span, "Break", []);
     if (node.name === "ContinueStatement")
@@ -529,14 +543,14 @@ export function readProgram(source: string, cell = false) {
     if (clause && operands(clause).length === 3) {
       const test = operands(clause)[1];
       if (test.name === "Declaration") return verbatim(span);
-      const slots = [socket(test, "Condition")];
+      const slots = [socket(test, msg("Condition"))];
       const branches = parts.filter(
         (c) => c.name.endsWith("Statement") || c.name === "ForRangeLoop",
       );
       if (!branches.length) return verbatim(span);
       if (node.name === "IfStatement") {
-        slots.push(bodySlot(branches[0], "Then"));
-        if (branches[1]) slots.push(bodySlot(branches[1], "Else"));
+        slots.push(bodySlot(branches[0], msg("Then")));
+        if (branches[1]) slots.push(bodySlot(branches[1], msg("Else")));
         return template(span, "If", slots);
       }
       const kind =
@@ -545,7 +559,10 @@ export function readProgram(source: string, cell = false) {
           : node.name === "DoStatement"
             ? "Do"
             : "Switch";
-      return template(span, kind, [...slots, bodySlot(branches[0], "Body")]);
+      return template(span, kind, [
+        ...slots,
+        bodySlot(branches[0], msg("Body")),
+      ]);
     }
     if (node.name === "ForRangeLoop") {
       const opening = node.getChild("("),
@@ -561,10 +578,14 @@ export function readProgram(source: string, cell = false) {
         source.slice(name.to, range.from).trim() === ":"
       ) {
         return template(span, "Range", [
-          property(trim({ from: opening.to, to: name.from }), "Type", "type"),
-          property(name, "Name", "name"),
-          socket(range, "Range"),
-          bodySlot(body, "Body"),
+          property(
+            trim({ from: opening.to, to: name.from }),
+            msg("Type"),
+            "type",
+          ),
+          property(name, msg("Name"), "name"),
+          socket(range, msg("Range")),
+          bodySlot(body, msg("Body")),
         ]);
       }
     }
@@ -593,22 +614,22 @@ export function readProgram(source: string, cell = false) {
           return template(span, "For", [
             property(
               trim({ from: first.from, to: counter.from }),
-              "Type",
+              msg("Type"),
               "type",
             ),
-            property(counter, "Name", "name"),
-            socket(initial, "From"),
-            socket(spec[1], "Condition"),
-            property(op, "Step", "operator"),
-            property(updated, "Name", "name"),
-            bodySlot(body, "Body"),
+            property(counter, msg("Name"), "name"),
+            socket(initial, msg("From")),
+            socket(spec[1], msg("Condition")),
+            property(op, msg("Step"), "operator"),
+            property(updated, msg("Name"), "name"),
+            bodySlot(body, msg("Body")),
           ]);
         }
         return template(span, "For", [
-          property(first, "Start"),
-          socket(spec[1], "Condition"),
-          property(spec[2], "Advance"),
-          bodySlot(body, "Body"),
+          property(first, msg("Start")),
+          socket(spec[1], msg("Condition")),
+          property(spec[2], msg("Advance")),
+          bodySlot(body, msg("Body")),
         ]);
       }
     }
@@ -681,13 +702,15 @@ export function readProgram(source: string, cell = false) {
   const body = sequence(
     tree.topNode,
     { from: 0, to: source.length },
-    cell ? "Cell" : "File",
+    cell ? msg("Cell") : msg("File"),
     !cell,
   );
   const program = block("Program", body);
   if (emit(program) !== source)
     throw Error(
-      "This source could not be preserved exactly. You can still edit it as text.",
+      t(
+        "This source could not be preserved exactly. You can still edit it as text.",
+      ),
     );
   return { program, incomplete };
 }

@@ -1,3 +1,4 @@
+import { t, plural } from "../../i18n/translate.ts";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -33,7 +34,9 @@ function Source({
       <h3>
         {title}
         <small>
-          {count === 0 ? "Empty" : count === 1 ? "1 line" : count + " lines"}
+          {count === 0
+            ? t("Empty")
+            : plural(count, "{count} line", "{count} lines")}
         </small>
       </h3>
       <pre ref={ref} aria-label={title} tabIndex={0}>
@@ -80,30 +83,33 @@ export function Review({
   const warning =
     error ||
     issue?.message ||
-    (busy ? "Wait for the current run to finish." : "");
+    (busy ? t("Wait for the current run to finish.") : "");
   return (
     <div className="visual-editor">
       <div className="visual-toolbar">
         <button autoFocus onClick={back}>
           <ArrowLeft />
-          Back to blocks
+          {t("Back to blocks")}
         </button>
         <span className="fill" />
         {count > 1 && (
           <div className="visual-row">
             <IconButton
-              label="Previous change"
-              textLabel="Prev"
+              label={t("Previous change")}
+              textLabel={t("Prev")}
               onClick={() => select((current + count - 1) % count)}
             >
               <ChevronUp />
             </IconButton>
             <span role="status">
-              Change {current + 1} of {count}
+              {t("Change {index} of {total}", {
+                index: current + 1,
+                total: count,
+              })}
             </span>
             <IconButton
-              label="Next change"
-              textLabel="Next"
+              label={t("Next change")}
+              textLabel={t("Next")}
               onClick={() => select((current + 1) % count)}
             >
               <ChevronDown />
@@ -111,8 +117,8 @@ export function Review({
           </div>
         )}
         <IconButton
-          label="Download code"
-          textLabel="Download"
+          label={t("Download code")}
+          textLabel={t("Download")}
           disabled={!!issue}
           onClick={() => saveCopy(source)}
         >
@@ -130,7 +136,7 @@ export function Review({
           }}
         >
           <Check />
-          Apply to code
+          {t("Apply to code")}
         </button>
       </div>
       {warning && (
@@ -139,27 +145,29 @@ export function Review({
           {warning}
           {issue?.node && (
             <button className="link" onClick={() => go(issue.node!.id)}>
-              Show block
+              {t("Show block")}
             </button>
           )}
         </div>
       )}
       <div className="visual-review">
         <Source
-          title="Original source"
+          title={t("Original source")}
           column={columns.original}
           current={current}
         />
         <Source
-          title="Generated source"
+          title={t("Generated source")}
           column={columns.generated}
           current={current}
         />
       </div>
       <div className="map-summary">
         {count
-          ? "Review the highlighted changes. Apply updates the source and records the edit in History."
-          : "No changes to the source."}
+          ? t(
+              "Review the highlighted changes. Apply updates the source and records the edit in History.",
+            )
+          : t("No changes to the source.")}
       </div>
     </div>
   );

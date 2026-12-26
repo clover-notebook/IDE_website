@@ -1,3 +1,4 @@
+import { t, plural } from "../../i18n/translate.ts";
 import { memo, useContext } from "react";
 import {
   bounds,
@@ -10,7 +11,11 @@ import {
   type Card,
   type Diagram,
 } from "../../codeMap/layout";
-import type { MapSymbol, SymbolKind } from "../../codeMap/model";
+import {
+  symbolKinds,
+  type MapSymbol,
+  type SymbolKind,
+} from "../../codeMap/model";
 import type { Palette } from "../../themes";
 import { download } from "../common";
 import { ThemePalette } from "../useTheme";
@@ -29,10 +34,21 @@ export const ink: Record<SymbolKind, keyof Palette> = {
   Ambiguous: "warn",
   Indirect: "number",
 };
+const main = (symbol: MapSymbol) =>
+  symbol.kind === "Function" && symbol.name === "main";
 export const caption = (symbol: MapSymbol) =>
-  symbol.kind === "Function" && symbol.name === "main"
-    ? "Entry point"
-    : symbol.kind;
+  main(symbol) ? t("Entry point") : t(symbolKinds[symbol.kind]);
+
+// The map supplies the name of a notebook cell and the explanations for
+// unresolved symbols. Never translate identifiers or declarations from a file.
+export const symbolName = (symbol: MapSymbol) =>
+  symbol.kind === "Cell"
+    ? t("Cell {n}", { n: symbol.name.slice(5) })
+    : symbol.name;
+export const description = (symbol: MapSymbol) =>
+  symbol.kind === "Cell" || !symbol.site
+    ? t(symbol.declaration)
+    : symbol.declaration;
 
 const mono = '"JetBrains Mono", Consolas, monospace';
 const short = (text: string, length: number) =>
@@ -71,7 +87,7 @@ export function Paper({ frame, title }: { frame: Box; title: string }) {
       >
         <path d="M0 0 H22" stroke={colors.accent} strokeWidth={2} />
         <text x={29} y={4}>
-          Calls
+          {t("Calls")}
         </text>
         <path
           d="M80 0 H102"
@@ -80,7 +96,7 @@ export function Paper({ frame, title }: { frame: Box; title: string }) {
           strokeDasharray="5 4"
         />
         <text x={109} y={4}>
-          Uses
+          {t("Uses")}
         </text>
       </g>
       <path
@@ -100,9 +116,10 @@ export function saveSvg(svg: SVGSVGElement, diagram: Diagram, name: string) {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.removeAttribute("style");
   copy.setAttribute("role", "img");
-  copy.setAttribute("aria-label", name + " · Code map");
-  copy.querySelector("desc")!.textContent =
-    "Solid arrows show calls. Dashed arrows show references. Counts show source sites.";
+  copy.setAttribute("aria-label", t("{file} · Code map", { file: name }));
+  copy.querySelector("desc")!.textContent = t(
+    "Solid arrows show calls. Dashed arrows show references. Counts show source sites.",
+  );
   copy.setAttribute("viewBox", viewBox(box));
   copy.setAttribute("width", String(Math.ceil(box.width)));
   copy.setAttribute("height", String(Math.ceil(box.height)));
@@ -134,10 +151,7 @@ function Block({
   const { symbol, width, height } = card;
   const active =
     selected === symbol.id || card.variables.some((v) => v.id === selected);
-  const color =
-    caption(symbol) === "Entry point"
-      ? colors.accent
-      : colors[ink[symbol.kind]];
+  const color = main(symbol) ? colors.accent : colors[ink[symbol.kind]];
   const rows = variables ? card.variables.slice(0, maxRows) : [];
   if (active && variables && card.variables.length > maxRows) {
     const match = card.variables.find((v) => v.id === selected);
@@ -153,7 +167,9 @@ function Block({
     "Indirect",
   ].includes(symbol.kind);
   const label =
-    symbol.kind === "Cell" ? symbol.name : symbol.kind + " " + symbol.name;
+    symbol.kind === "Cell"
+      ? symbolName(symbol)
+      : t("{kind} {name}", { kind: t(symbol.kind), name: symbol.name });
   return (
     <g
       transform={`translate(${card.x} ${card.y})`}
@@ -181,12 +197,16 @@ function Block({
       />
       <g
         role="button"
-        aria-label={symbol.owner !== undefined ? "Pinned " + label : label}
+        aria-label={
+          symbol.owner !== undefined
+            ? t("Pinned {name}", { name: label })
+            : label
+        }
         aria-pressed={selected === symbol.id}
         tabIndex={0}
         data-symbol={symbol.id}
       >
-        <title>{symbol.declaration}</title>
+        <title>{description(symbol)}</title>
         <rect
           width={width}
           height={rows.length || result ? header : height}
@@ -230,7 +250,7 @@ function Block({
           fontSize={16}
           fill={colors.fg}
         >
-          {short(symbol.name, fn ? 22 : 24)}
+          {short(symbolName(symbol), fn ? 22 : 24)}
           {fn ? "()" : ""}
         </text>
         {height > header && (
@@ -244,7 +264,7 @@ function Block({
             fontFamily={mono}
             fill={colors.soft}
           >
-            {short(symbol.declaration, 32)}
+            {short(description(symbol), 32)}
           </text>
         )}
       </g>
@@ -256,7 +276,9 @@ function Block({
           fill={colors.muted}
           fontSize={12}
         >
-          + {card.variables.length - maxRows} more in details
+          {t("+ {number} more in details", {
+            number: card.variables.length - maxRows,
+          })}
         </text>
       )}
       {result && (
@@ -269,7 +291,7 @@ function Block({
             fontWeight={620}
             fontSize={10}
           >
-            OUT
+            {t("OUT")}
           </text>
           <text
             x={49}
@@ -289,7 +311,7 @@ function Block({
           data-symbol={v.id}
           role="button"
           aria-pressed={selected === v.id}
-          aria-label={v.kind + " " + v.name}
+          aria-label={t("{kind} {name}", { kind: t(v.kind), name: v.name })}
           tabIndex={-1}
         >
           <title>{v.declaration}</title>
@@ -307,7 +329,7 @@ function Block({
             fontWeight={620}
             fontSize={10}
           >
-            {v.kind === "Parameter" ? "IN" : "VAR"}
+            {v.kind === "Parameter" ? t("IN") : t("VAR")}
           </text>
           <text
             x={49}
@@ -367,10 +389,16 @@ export const Drawing = memo(function Drawing({
             opacity={active ? 1 : 0.65}
           >
             <title>
-              {diagram.cards.get(edge.from)!.symbol.name}{" "}
-              {edge.call ? "calls" : "uses"}{" "}
-              {diagram.cards.get(edge.to)!.symbol.name} · {edge.count}{" "}
-              {edge.count === 1 ? "site" : "sites"}
+              {t(
+                edge.call
+                  ? "{source} calls {target}"
+                  : "{source} uses {target}",
+                {
+                  source: symbolName(diagram.cards.get(edge.from)!.symbol),
+                  target: symbolName(diagram.cards.get(edge.to)!.symbol),
+                },
+              )}{" "}
+              · {plural(edge.count, "{count} site", "{count} sites")}
             </title>
             <path
               d={path}

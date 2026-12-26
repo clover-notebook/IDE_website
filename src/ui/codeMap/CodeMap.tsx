@@ -1,3 +1,4 @@
+import { msg, plural, t } from "../../i18n/translate.ts";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Blocks, LoaderCircle, TriangleAlert, Waypoints } from "lucide-react";
 import {
@@ -179,19 +180,24 @@ function Explorer({
       <div className="map-summary">
         {focus && (
           <span className="map-count">
-            {layout.cards.size} of {all.cards.size} blocks · Search all symbols
+            {t("{visible} of {total} blocks · Search all symbols", {
+              visible: layout.cards.size,
+              total: all.cards.size,
+            })}
           </span>
         )}
         <span>
-          {functions} {functions === 1 ? "function" : "functions"} ·{" "}
-          {variableCount} {variableCount === 1 ? "variable" : "variables"} ·{" "}
-          {calls} call {calls === 1 ? "site" : "sites"}
+          {plural(functions, "{count} function", "{count} functions")} ·{" "}
+          {plural(variableCount, "{count} variable", "{count} variables")} ·{" "}
+          {plural(calls, "{count} call site", "{count} call sites")}
         </span>
         <span className="fill" />
         <span>
           {limited
-            ? "Large map · Showing direct connections"
-            : "Drag a variable to pin it · Scroll to zoom · Double-click for source"}
+            ? t("Large map · Showing direct connections")
+            : t(
+                "Drag a variable to pin it · Scroll to zoom · Double-click for source",
+              )}
         </span>
       </div>
     </>
@@ -217,7 +223,9 @@ function Analysis<T extends Doc[] | EditRequest>({
     const timer = window.setTimeout(() => {
       stop();
       receive({
-        error: "Analysis took too long. Try fewer files or a smaller document.",
+        error: msg(
+          "Analysis took too long. Try fewer files or a smaller document.",
+        ),
       });
     }, 20000);
     function stop() {
@@ -227,7 +235,9 @@ function Analysis<T extends Doc[] | EditRequest>({
     function failed() {
       stop();
       receive({
-        error: "Could not load code analysis. Close the dialog and try again.",
+        error: msg(
+          "Could not load code analysis. Close the dialog and try again.",
+        ),
       });
     }
     try {
@@ -250,13 +260,14 @@ function Analysis<T extends Doc[] | EditRequest>({
   if (!result)
     return (
       <div className="map-message" role="status">
-        <LoaderCircle className="spin" /> Reading source…
+        <LoaderCircle className="spin" />
+        {t("Reading source…")}
       </div>
     );
   if ("error" in result)
     return (
       <div role="alert" className="map-message error">
-        {result.error}
+        {t(result.error)}
       </div>
     );
 
@@ -359,7 +370,7 @@ export default function CodeMap({
   }
   function apply(source: string, line: number) {
     if (busy)
-      throw Error("Wait for the current run to finish before applying.");
+      throw Error(t("Wait for the current run to finish before applying."));
     const patch = (current: Doc) => applyVisual(doc, current, unit, source);
     const changed = patch(file);
     if (changed !== file)
@@ -370,7 +381,7 @@ export default function CodeMap({
   return (
     <>
       <Modal
-        title={editing ? "Visual editor" : "Code map"}
+        title={editing ? t("Visual editor") : t("Code map")}
         close={() => leave("close")}
         wide
         tools={
@@ -382,7 +393,7 @@ export default function CodeMap({
             {editing && cells && cells.length > 0 && (
               <select
                 className="map-cell"
-                aria-label="Source cell"
+                aria-label={t("Source cell")}
                 disabled={dirty}
                 value={unit}
                 onChange={(event) => {
@@ -392,7 +403,8 @@ export default function CodeMap({
               >
                 {cells.map((cell) => (
                   <option key={cell.id} value={cell.id}>
-                    Cell {doc.cells!.indexOf(cell) + 1} · {cell.kind}
+                    {t("Cell {n}", { n: doc.cells!.indexOf(cell) + 1 })} ·{" "}
+                    {cell.kind === "code" ? t("code") : t("declarations")}
                   </option>
                 ))}
               </select>
@@ -404,18 +416,18 @@ export default function CodeMap({
                   checked={allFiles}
                   onChange={(e) => include(e.target.checked)}
                 />
-                All source files
+                {t("All source files")}
               </label>
             )}
             {editing ? (
               <button className="map-export" onClick={() => leave("map")}>
                 <Waypoints />
-                Code map
+                {t("Code map")}
               </button>
             ) : (
               <button className="map-export" onClick={() => showEditor(true)}>
                 <Blocks />
-                Visual editor
+                {t("Visual editor")}
               </button>
             )}
           </>
@@ -424,7 +436,7 @@ export default function CodeMap({
         <div className="code-map">
           {stale && (
             <div className="map-warning" role="alert">
-              Source changed. Close and reopen the map to refresh it.
+              {t("Source changed. Close and reopen the map to refresh it.")}
             </div>
           )}
           {editing ? (
@@ -449,7 +461,7 @@ export default function CodeMap({
               </Analysis>
             ) : (
               <div className="map-message">
-                Add a code or declarations cell to edit it visually.
+                {t("Add a code or declarations cell to edit it visually.")}
               </div>
             )
           ) : (
@@ -459,7 +471,7 @@ export default function CodeMap({
                   {result.warnings.length > 0 && (
                     <div role="status" className="map-warning">
                       <TriangleAlert />
-                      {result.warnings.join(" ")}
+                      {result.warnings.map((warning) => t(warning)).join(" ")}
                     </div>
                   )}
                   {result.symbols.length ? (
@@ -474,16 +486,17 @@ export default function CodeMap({
                   ) : (
                     <div className="map-message">
                       <Waypoints />
-                      <b>No symbols to map</b>
+                      <b>{t("No symbols to map")}</b>
                       <span>
-                        Add a function, a variable or a code cell, then open the
-                        map again.
+                        {t(
+                          "Add a function, a variable or a code cell, then open the map again.",
+                        )}
                       </span>
                       <button
                         className="primary"
                         onClick={() => showEditor(true)}
                       >
-                        Start with blocks
+                        {t("Start with blocks")}
                       </button>
                     </div>
                   )}
@@ -494,17 +507,21 @@ export default function CodeMap({
         </div>
       </Modal>
       {pending && (
-        <Modal title="Discard visual changes?" close={() => confirm(undefined)}>
+        <Modal
+          title={t("Discard visual changes?")}
+          close={() => confirm(undefined)}
+        >
           <p>
-            Your visual draft has changes. Discarding it leaves the original
-            source untouched.
+            {t(
+              "Your visual draft has changes. Discarding it leaves the original source untouched.",
+            )}
           </p>
           <div className="actions">
             <button data-focus onClick={() => confirm(undefined)}>
-              Keep editing
+              {t("Keep editing")}
             </button>
             <button className="danger" onClick={() => leave(pending, true)}>
-              Discard changes
+              {t("Discard changes")}
             </button>
           </div>
         </Modal>

@@ -1,3 +1,4 @@
+import { msg } from "../i18n/translate.ts";
 import type { Doc } from "../model";
 import { analyze } from "./analyze";
 import { readProgram } from "../visual/read";
@@ -14,7 +15,7 @@ self.onmessage = ({ data }: MessageEvent<Doc[] | EditRequest>) => {
     self.postMessage({
       error:
         error instanceof RangeError
-          ? "The code is too deeply nested. Try a smaller document."
+          ? msg("The code is too deeply nested. Try a smaller document.")
           : (error as Error).message,
     });
   }

@@ -1,3 +1,4 @@
+import { t } from "../../i18n/translate.ts";
 import { useMemo, useState } from "react";
 import {
   ArrowUpRight,
@@ -18,7 +19,18 @@ import {
 } from "../../codeMap/model";
 import type { Doc } from "../../model";
 import { librarySignature } from "../../editor/signatures";
-import { caption, ink } from "./Drawing";
+import {
+  describeContext,
+  referenceKinds,
+  stepKinds,
+} from "../../codeMap/model";
+import { rich } from "../../i18n/rich";
+import {
+  caption,
+  ink,
+  symbolName,
+  description as symbolDescription,
+} from "./Drawing";
 
 type Actions = { select: (id: number) => void; jump: (site: Site) => void };
 
@@ -26,7 +38,9 @@ function label(site: Site, files: Map<string, Doc>) {
   const file = files.get(site.file)!;
   const unit =
     site.cell && file.cells
-      ? "Cell " + (file.cells.findIndex((c) => c.id === site.cell) + 1)
+      ? t("Cell {n}", {
+          n: file.cells.findIndex((c) => c.id === site.cell) + 1,
+        })
       : file.name;
   return unit + " · L" + site.line;
 }
@@ -47,12 +61,13 @@ function Symbols({
       {items.slice(0, limit).map((s) => (
         <button key={s.id} onClick={() => select(s.id)} title={s.declaration}>
           <span>
-            <code>{s.name}</code>
+            <code>{symbolName(s)}</code>
             <small>
               <span style={{ color: "var(--" + ink[s.kind] + ")" }}>
-                {s.kind}
+                {t(s.kind)}
               </span>
-              {s.owner !== undefined && " · " + graph.symbols[s.owner].name}
+              {s.owner !== undefined &&
+                " · " + symbolName(graph.symbols[s.owner])}
               {s.site && " · " + label(s.site, files)}
             </small>
           </span>
@@ -61,7 +76,7 @@ function Symbols({
       ))}
       {items.length > limit && (
         <button className="link" onClick={() => show(limit + 40)}>
-          Show more
+          {t("Show more")}
         </button>
       )}
     </div>
@@ -101,28 +116,25 @@ function Sites({
             <div className="map-site" key={i}>
               <button
                 onClick={() => select(other.id)}
-                aria-label={"Inspect " + other.name}
+                aria-label={t("Inspect {name}", { name: symbolName(other) })}
               >
                 <code style={{ color: "var(--" + ink[other.kind] + ")" }}>
-                  {other.name}
+                  {symbolName(other)}
                 </code>
-                {from === to && <small>Recursive</small>}
-                {kind !== "Call" && <small>{kind}</small>}
+                {from === to && <small>{t("Recursive")}</small>}
+                {kind !== "Call" && <small>{t(referenceKinds[kind])}</small>}
                 <ChevronRight />
               </button>
               <button
                 onClick={() => jump(site)}
-                title={"Open " + description}
-                aria-label={
-                  "Open " +
-                  graph.symbols[to].name +
-                  " at " +
-                  description +
-                  " · column " +
-                  site.col
-                }
+                title={t("Open {name}", { name: description })}
+                aria-label={t("Open {name} at {place} · column {column}", {
+                  name: symbolName(graph.symbols[to]),
+                  place: description,
+                  column: site.col,
+                })}
               >
-                {context && <span>{context}</span>}
+                {context.length > 0 && <span>{describeContext(context)}</span>}
                 {inputs
                   ?.filter(
                     (input) =>
@@ -143,7 +155,7 @@ function Sites({
         })}
       {items.length > limit && (
         <button className="link" onClick={() => show(limit + 25)}>
-          Show more
+          {t("Show more")}
         </button>
       )}
     </section>
@@ -174,7 +186,9 @@ export function Details({
   const matches = useMemo(
     () =>
       term
-        ? graph.symbols.filter((s) => s.name.toLowerCase().includes(term))
+        ? graph.symbols.filter((s) =>
+            symbolName(s).toLowerCase().includes(term),
+          )
         : [],
     [term, graph],
   );
@@ -200,18 +214,18 @@ export function Details({
     select(id);
   }
   const props = { graph, files, select: choose, jump };
-  const { name, kind, declaration, site, owner, steps } = selected;
+  const { name, kind, site, owner, steps } = selected;
   const library = kind === "External" ? librarySignature(name) : undefined;
   const [showSteps, setSteps] = useState(false);
   const [stepCount, increase] = useState(50);
   return (
-    <aside className="map-details" aria-label="Symbol details">
+    <aside className="map-details" aria-label={t("Symbol details")}>
       <label className="map-search">
         <Search />
         <input
           type="search"
-          aria-label="Find a symbol"
-          placeholder="Find a function or variable…"
+          aria-label={t("Find a symbol")}
+          placeholder={t("Find a function or variable…")}
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
@@ -226,7 +240,7 @@ export function Details({
       {term ? (
         <div className="map-scroll" key={term}>
           <h4 role="status">
-            {matches.length ? "Results" : "No symbols found"}{" "}
+            {matches.length ? t("Results") : t("No symbols found")}{" "}
             <span>{matches.length || ""}</span>
           </h4>
           <Symbols {...props} items={matches} />
@@ -237,28 +251,33 @@ export function Details({
             <small style={{ color: "var(--" + ink[kind] + ")" }}>
               {caption(selected)}
             </small>
-            <h3 aria-live="polite">{name}</h3>
-            {library && <small>Matching library signature</small>}
-            {kind !== "Cell" && <code>{library ?? declaration}</code>}
+            <h3 aria-live="polite">{symbolName(selected)}</h3>
+            {library && <small>{t("Matching library signature")}</small>}
+            {kind !== "Cell" && (
+              <code>{library ?? symbolDescription(selected)}</code>
+            )}
             {selected.documentation && (
               <p className="map-doc">{selected.documentation}</p>
             )}
             {owner !== undefined && (
               <button onClick={() => choose(owner)}>
-                In <code>{graph.symbols[owner].name}</code> <ChevronRight />
+                {rich("In <code>{owner}</code>", {
+                  owner: symbolName(graph.symbols[owner]),
+                })}{" "}
+                <ChevronRight />
               </button>
             )}
             {owner !== undefined && (
               <button onClick={togglePin}>
                 {pinned ? <PinOff /> : <Pin />}
-                {pinned ? "Unpin from map" : "Pin to map"}
+                {pinned ? t("Unpin from map") : t("Pin to map")}
               </button>
             )}
             {site && (
               <button
                 className="link"
                 onClick={() => jump(site)}
-                title="Open in editor"
+                title={t("Open in editor")}
               >
                 {label(site, files)} <ArrowUpRight />
               </button>
@@ -266,34 +285,34 @@ export function Details({
             {edit && (
               <button className="link" onClick={edit}>
                 <Blocks />
-                Edit visually
+                {t("Edit visually")}
               </button>
             )}
           </div>
           {steps && steps.length > 0 && (
             <div className="map-switch">
               <button aria-pressed={!showSteps} onClick={() => setSteps(false)}>
-                Connections
+                {t("Connections")}
               </button>
               <button aria-pressed={showSteps} onClick={() => setSteps(true)}>
-                Steps ({steps.length})
+                {t("Steps ({number})", { number: steps.length })}
               </button>
             </div>
           )}
           {showSteps && steps ? (
             <section className="map-steps">
-              <h4>Source order</h4>
+              <h4>{t("Source order")}</h4>
               {steps.slice(0, stepCount).map(({ site, depth, kind }, i) => (
                 <div
                   key={i}
-                  style={{ paddingLeft: rem(Math.min(depth, 8) * 12) }}
+                  style={{ paddingInlineStart: rem(Math.min(depth, 8) * 12) }}
                 >
                   <button
-                    title={"Open " + label(site, files)}
+                    title={t("Open {name}", { name: label(site, files) })}
                     onClick={() => jump(site)}
                   >
                     <span>
-                      <b>{kind}</b> L{site.line} <ArrowUpRight />
+                      <b>{t(stepKinds[kind])}</b> L{site.line} <ArrowUpRight />
                     </span>
                     <code>{site.text}</code>
                   </button>
@@ -304,7 +323,7 @@ export function Details({
                   className="link"
                   onClick={() => increase(stepCount + 50)}
                 >
-                  Show more steps
+                  {t("Show more steps")}
                 </button>
               )}
             </section>
@@ -312,29 +331,34 @@ export function Details({
             <>
               <Sites
                 {...props}
-                title="Supplied by"
+                title={t("Supplied by")}
                 incoming
                 items={supplied}
                 parameter={selected.id}
               />
               <Sites
                 {...props}
-                title="Called by"
+                title={t("Called by")}
                 incoming
                 items={incoming.filter(isCall)}
               />
-              <Sites {...props} title="Calls" items={outgoing.filter(isCall)} />
               <Sites
                 {...props}
-                title="Used by"
+                title={t("Calls")}
+                items={outgoing.filter(isCall)}
+              />
+              <Sites
+                {...props}
+                title={t("Used by")}
                 incoming
                 items={incoming.filter((r) => !isCall(r))}
               />
-              <Sites {...props} title="Uses" items={otherUses} />
+              <Sites {...props} title={t("Uses")} items={otherUses} />
               {variables.length > 0 && (
                 <section>
                   <h4>
-                    Variables <span>{variables.length}</span>
+                    {t("Variables")}
+                    <span>{variables.length}</span>
                   </h4>
                   <Symbols {...props} items={variables} />
                 </section>
@@ -343,7 +367,7 @@ export function Details({
                 !outgoing.length &&
                 !variables.length &&
                 !supplied.length && (
-                  <p className="muted">No references in this map.</p>
+                  <p className="muted">{t("No references in this map.")}</p>
                 )}
             </>
           )}

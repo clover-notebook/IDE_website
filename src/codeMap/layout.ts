@@ -1,3 +1,4 @@
+import { plural } from "../i18n/translate.ts";
 import { isCall, type CodeGraph, type MapSymbol } from "./model.ts";
 
 export type Point = { x: number; y: number };
@@ -18,7 +19,12 @@ export const cardId = (symbol: MapSymbol) => symbol.owner ?? symbol.id;
 
 export function output(symbol: MapSymbol) {
   const exits = symbol.steps?.filter((s) => s.kind === "Return") ?? [];
-  if (exits.length > 1) return exits.length + " return statements";
+  if (exits.length > 1)
+    return plural(
+      exits.length,
+      "{count} return statement",
+      "{count} return statements",
+    );
   return exits[0]?.site.text.replace(/^return\s*/, "").replace(/;$/, "");
 }
 

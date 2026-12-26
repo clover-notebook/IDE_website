@@ -429,6 +429,27 @@ test("build C++ stream output and a range loop using only blocks", async ({
   await expect(field(page, "Value 1")).toHaveValue("entry");
 });
 
+test("a new C++ notebook opens on the statement board and exports and runs its cell", async ({
+  page,
+}) => {
+  const click = (name: string) => button(page, name).click();
+  await newBoard(page, "values.cppcnb");
+  await expect(button(page, "Add Main")).toHaveCount(0);
+  await click("Add Print number");
+  await field(page, "Value 1").fill("42");
+  await click("Review code");
+  const source = 'std::cout << 42 << "\\n";\n';
+  await expect.poll(() => generated(page).textContent()).toBe(source);
+  const download = page.waitForEvent("download");
+  await click("Download code");
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("values.cell-1.cpp");
+  expect(await readFile(await file.path(), "utf8")).toBe(source);
+  await click("Apply to code");
+  await page.keyboard.press("F8");
+  await expect(page.locator(".output pre")).toContainText("42");
+});
+
 test.describe("touch boards", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test("switch between blocks and properties on a phone and pinch to zoom", async ({

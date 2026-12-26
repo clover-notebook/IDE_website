@@ -1,3 +1,4 @@
+import { t } from "../../i18n/translate.ts";
 import type { DragEvent } from "react";
 import {
   ArrowDown,
@@ -25,7 +26,13 @@ import {
   type Card,
 } from "../../visual/board";
 import { emit } from "../../visual/emit";
-import { isValue, named, type Block, type Group } from "../../visual/model";
+import {
+  isValue,
+  kindNames,
+  named,
+  type Block,
+  type Group,
+} from "../../visual/model";
 import type { Choice, Frame } from "../../visual/actions";
 import { rem } from "../scale";
 import { IconButton } from "../common";
@@ -159,7 +166,7 @@ function Node({
       <button
         className="visual-title"
         data-grip={node.id}
-        aria-label={"Inspect " + item.title}
+        aria-label={t("Inspect {name}", { name: item.title })}
         title={item.title}
         style={{ height: rem(head) }}
         onClick={() => select(node.id)}
@@ -167,9 +174,9 @@ function Node({
         {badge(node)}
         <b>{item.title}</b>
         {item.role === "loose" ? (
-          <small>Free</small>
-        ) : step && item.title !== node.kind ? (
-          <small>{node.kind}</small>
+          <small>{t("Free")}</small>
+        ) : step && item.title !== t(kindNames[node.kind]) ? (
+          <small>{t(kindNames[node.kind])}</small>
         ) : null}
       </button>
       {item.subtitle && (
@@ -190,7 +197,7 @@ function Node({
           style={{ height: rem(row) }}
           onClick={() => select(param.id)}
         >
-          <span>Parameter {i + 1}</span>
+          <span>{t("Parameter {n}", { n: i + 1 })}</span>
           <code>{named(param)}</code>
         </button>
       ))}
@@ -205,16 +212,19 @@ function Node({
               ? port(portKey("input", value.id))
               : select(value.id)
           }
-          aria-label={"Inspect " + label + " of " + item.title}
+          aria-label={t("Inspect {input} of {block}", {
+            input: t(label),
+            block: item.title,
+          })}
           title={emit(value)}
         >
-          <span>{label}</span>
+          <span>{t(label)}</span>
           <code>{emit(value).slice(0, 100)}</code>
         </button>
       ))}
       {item.more > 0 && (
         <button style={{ height: rem(row) }} onClick={() => select(node.id)}>
-          + {item.more} more
+          {t("+ {number} more", { number: item.more })}
         </button>
       )}
       {item.branches.map((part) => (
@@ -224,10 +234,13 @@ function Node({
           data-branch={part.id}
           style={{ height: rem(row) }}
           onClick={() => open(part)}
-          aria-label={"Open " + part.label + " of " + item.title}
+          aria-label={t("Open {part} of {block}", {
+            part: t(part.label),
+            block: item.title,
+          })}
         >
           <CornerDownRight />
-          {part.label}
+          {t(part.label)}
           <span>{part.items.length}</span>
         </button>
       ))}
@@ -240,22 +253,36 @@ function Node({
             onClick={() => port(portKey("input", item.append!))}
           >
             <Plus />
-            Append item
+            {t("Append item")}
           </button>
-          {socket("input", item.append, "Connect new list item")}
+          {socket("input", item.append, t("Connect new list item"))}
         </>
       )}
-      {step && socket("before", node.id, "Before " + item.title)}
-      {(start || step) && socket("next", node.id, "Next after " + item.title)}
-      {item.output && socket("value", node.id, "Output of " + item.title)}
+      {step &&
+        socket("before", node.id, t("Before {name}", { name: item.title }))}
+      {(start || step) &&
+        socket("next", node.id, t("Next after {name}", { name: item.title }))}
+      {item.output &&
+        socket("value", node.id, t("Output of {name}", { name: item.title }))}
       {item.parameters.map((param) => (
         <span key={param.id}>
-          {socket("value", param.id, "Output of " + named(param))}
+          {socket(
+            "value",
+            param.id,
+            t("Output of {name}", { name: named(param) }),
+          )}
         </span>
       ))}
       {item.inputs.map(({ value, label }) => (
         <span key={value.id}>
-          {socket("input", value.id, "Connect " + label + " of " + item.title)}
+          {socket(
+            "input",
+            value.id,
+            t("Connect {input} of {block}", {
+              input: t(label),
+              block: item.title,
+            }),
+          )}
         </span>
       ))}
     </div>
@@ -345,7 +372,7 @@ export function BoardView(props: Props) {
   }
 
   return (
-    <section className="visual-work" aria-label="Programming board">
+    <section className="visual-work" aria-label={t("Programming board")}>
       <div
         className="visual-stage"
         ref={ref}
@@ -399,39 +426,43 @@ export function BoardView(props: Props) {
       </div>
       <div className="map-controls">
         <IconButton
-          label="Zoom out"
+          label={t("Zoom out")}
           textLabel="−"
           onClick={() => zoomTo(zoom / 1.2)}
         >
           <Minus />
         </IconButton>
-        <button aria-label="Reset zoom" onClick={() => zoomTo(1)}>
+        <button aria-label={t("Reset zoom")} onClick={() => zoomTo(1)}>
           {Math.round(zoom * 100)}%
         </button>
         <IconButton
-          label="Zoom in"
+          label={t("Zoom in")}
           textLabel="+"
           onClick={() => zoomTo(zoom * 1.2)}
         >
           <Plus />
         </IconButton>
-        <IconButton label="Fit board" textLabel="Fit" onClick={fit}>
+        <IconButton label={t("Fit board")} textLabel={t("Fit")} onClick={fit}>
           <Maximize />
         </IconButton>
         <IconButton
-          label="Center block"
-          textLabel="Center"
+          label={t("Center block")}
+          textLabel={t("Center")}
           disabled={!board.cards.has(selected)}
           onClick={centerSelection}
         >
           <Focus />
         </IconButton>
-        <IconButton label="Reset layout" textLabel="Reset" onClick={reset}>
+        <IconButton
+          label={t("Reset layout")}
+          textLabel={t("Reset")}
+          onClick={reset}
+        >
           <RotateCcw />
         </IconButton>
         <span className="fill" />
-        <span className="visual-key">Order</span>
-        <span className="visual-key data">Value</span>
+        <span className="visual-key">{t("Order")}</span>
+        <span className="visual-key data">{t("Value")}</span>
       </div>
     </section>
   );

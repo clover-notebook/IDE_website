@@ -1,3 +1,4 @@
+import { t, msg } from "../../i18n/translate.ts";
 import { useState } from "react";
 import {
   Braces,
@@ -21,12 +22,12 @@ import { toolsFor, valueTool } from "../../visual/palette";
 export const dropType = "application/x-clover-block";
 
 const icons = {
-  File: Braces,
-  Statements: CodeXml,
-  Control: GitBranch,
-  Values: Waypoints,
-  Other: Plus,
-  "In scope": Variable,
+  [msg("File")]: Braces,
+  [msg("Statements")]: CodeXml,
+  [msg("Control")]: GitBranch,
+  [msg("Values")]: Waypoints,
+  [msg("Other")]: Plus,
+  [msg("In scope")]: Variable,
 };
 
 export function Palette({
@@ -61,7 +62,10 @@ export function Palette({
     index.owner.get(scope.id)?.kind === "Record",
   ).map(({ category, tools }) => ({
     category,
-    entries: tools.map((tool) => ({ label: tool, choice: { tool } })),
+    entries: tools.map((tool) => ({
+      label: tool === "Return" ? t("Return||statement") : t(tool),
+      choice: { tool },
+    })),
   }));
   sections.unshift({
     category: "In scope",
@@ -82,38 +86,40 @@ export function Palette({
       entries: entries.filter(
         ({ label, choice }) =>
           (!replace || valueTool(choice.tool)) &&
-          (label + " " + category).toLowerCase().includes(filter),
+          (label + " " + t(category) + " " + choice.tool)
+            .toLowerCase()
+            .includes(filter),
       ),
     }))
     .filter((section) => section.entries.length);
   return (
-    <aside className="visual-tools" aria-label="Block palette">
+    <aside className="visual-tools" aria-label={t("Block palette")}>
       <label className="map-search">
         <Search />
         <input
           type="search"
-          aria-label="Find a block"
-          placeholder={replace ? "Find a value…" : "Find a block…"}
+          aria-label={t("Find a block")}
+          placeholder={replace ? t("Find a value…") : t("Find a block…")}
           value={query}
           onChange={(event) => search(event.target.value)}
         />
       </label>
       <div className="visual-scroll">
-        {!visible.length && <p className="muted">No matching blocks</p>}
+        {!visible.length && <p className="muted">{t("No matching blocks")}</p>}
         {visible.map(({ category, entries }) => {
           const Icon = icons[category as keyof typeof icons];
           return (
             <section key={category} data-kind={category}>
               <h4>
                 <Icon />
-                {category}
+                {t(category)}
               </h4>
               {entries.slice(0, 80).map(({ label, choice }) => (
                 <button
                   key={choice.binding ?? choice.tool}
                   draggable
-                  aria-label={"Add " + label}
-                  title={"Add " + label}
+                  aria-label={t("Add {label}", { label })}
+                  title={t("Add {label}", { label })}
                   onDragStart={(event) => {
                     event.dataTransfer.effectAllowed = "copy";
                     event.dataTransfer.setData(
@@ -131,7 +137,7 @@ export function Palette({
                 </button>
               ))}
               {entries.length > 80 && (
-                <p className="muted">Search to narrow the list</p>
+                <p className="muted">{t("Search to narrow the list")}</p>
               )}
             </section>
           );

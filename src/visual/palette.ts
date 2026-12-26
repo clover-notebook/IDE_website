@@ -1,3 +1,4 @@
+import { msg } from "../i18n/translate.ts";
 import { formatSpecifier } from "../editor/format.ts";
 import {
   block,
@@ -11,26 +12,26 @@ import {
 } from "./model.ts";
 
 export const number = (value = "0") =>
-  block("Number", field("Value", value, "number"));
+  block("Number", field(msg("Value"), value, "number"));
 export const text = (value = "Hello, Clover!") =>
-  block("Text", field("Text", value, "text"));
+  block("Text", field(msg("Text"), value, "text"));
 export const reference = (name: string) =>
-  block("Reference", field("Variable", name));
-const operator = (op: string) => field("Operator", op, "operator");
-const name = (value: string) => field("Name", value, "name");
-const type = () => field("Type", "int", "type");
+  block("Reference", field(msg("Variable"), name));
+const operator = (op: string) => field(msg("Operator"), op, "operator");
+const name = (value: string) => field(msg("Name"), value, "name");
+const type = () => field(msg("Type"), "int", "type");
 const body = (label = "Body", items: Block[] = []) =>
   group("flow", label, items, "braced");
-const args = (values: Block[]) => group("arguments", "Arguments", values);
+const args = (values: Block[]) => group("arguments", msg("Arguments"), values);
 const output = (value: Block) =>
   block(
     "Stream",
-    field("Stream", "std::cout"),
+    field(msg("Stream"), "std::cout"),
     " << ",
     { ...args([value, text("\n")]), separator: " << " },
     ";",
   );
-const value = (node = number()) => input("Value", node);
+const value = (node = number()) => input(msg("Value"), node);
 export const parameter = (param = "input") =>
   block("Parameter", type(), " ", name(param));
 const result = () => block("Return", "return ", value(), ";");
@@ -38,39 +39,39 @@ const comparison = (left = number(), right = number("1")) =>
   block(
     "Compare",
     "(",
-    input("Left", left),
+    input(msg("Left"), left),
     " ",
     operator("<"),
     " ",
-    input("Right", right),
+    input(msg("Right"), right),
     ")",
   );
 export const list = (items = [number("1"), number("2"), number("3")]) =>
-  block("List", "{", group("items", "Items", items), "}");
+  block("List", "{", group("items", msg("Items"), items), "}");
 
 function fn(fnName: string, main: boolean, cpp: boolean) {
   const parameters = group(
     "parameters",
-    "Parameters",
+    msg("Parameters"),
     main ? [] : [parameter()],
   );
   if (!cpp) parameters.empty = "void";
   return block(
     "Function",
-    field("Return type", "int", "type"),
+    field(msg("Return type"), "int", "type"),
     " ",
     name(fnName),
     "(",
     parameters,
     ") ",
-    body("Body", [result()]),
+    body(msg("Body"), [result()]),
   );
 }
 
 export function call(fnName: string, values: Block[], expression: boolean) {
   return block(
     expression ? "Result" : "Call",
-    field("Function", fnName),
+    field(msg("Function"), fnName),
     "(",
     args(values),
     expression ? ")" : ");",
@@ -88,51 +89,51 @@ export function callFor(fn: Block, expression: boolean) {
 
 export const palette = {
   File: [
-    "Main",
-    "Function",
-    "Include",
-    "Define",
-    "Namespace",
-    "Struct",
-    "Class",
+    msg("Main"),
+    msg("Function"),
+    msg("Include"),
+    msg("Define"),
+    msg("Namespace"),
+    msg("Struct"),
+    msg("Class"),
   ],
   Statements: [
-    "Variable",
-    "Array",
-    "Set item",
-    "Assign",
-    "Change",
-    "Call",
-    "Print number",
-    "Print text",
-    "Read number",
-    "Return",
+    msg("Variable"),
+    msg("Array"),
+    msg("Set item"),
+    msg("Assign"),
+    msg("Change"),
+    msg("Call"),
+    msg("Print number"),
+    msg("Print text"),
+    msg("Read number"),
+    msg("Return"),
   ],
   Control: [
-    "If",
-    "If / else",
-    "Repeat",
-    "For each",
-    "While",
-    "Do while",
-    "Break",
-    "Continue",
+    msg("If"),
+    msg("If / else"),
+    msg("Repeat"),
+    msg("For each"),
+    msg("While"),
+    msg("Do while"),
+    msg("Break"),
+    msg("Continue"),
   ],
   Values: [
-    "Number",
-    "Text",
-    "Reference",
-    "Operation",
-    "Compare",
-    "Logic",
-    "Unary",
-    "Function result",
-    "List",
-    "Lookup",
-    "Choose",
-    "Expression",
+    msg("Number"),
+    msg("Text"),
+    msg("Reference"),
+    msg("Operation"),
+    msg("Compare"),
+    msg("Logic"),
+    msg("Unary"),
+    msg("Function result"),
+    msg("List"),
+    msg("Lookup"),
+    msg("Choose"),
+    msg("Expression"),
   ],
-  Other: ["Comment", "Source"],
+  Other: [msg("Comment"), msg("Source")],
 } as const;
 export type Tool = (typeof palette)[keyof typeof palette][number];
 export const valueTool = (tool: Tool) => palette.Values.some((t) => t === tool);
@@ -214,7 +215,7 @@ export function createBlock(
         "namespace ",
         name(fresh("helpers")),
         " ",
-        group("file", "Contents", [], "braced"),
+        group("file", msg("Contents"), [], "braced"),
       );
     case "Class":
     case "Struct":
@@ -225,9 +226,9 @@ export function createBlock(
         " ",
         group(
           "file",
-          "Members",
+          msg("Members"),
           tool === "Class"
-            ? [block("Source", field("Source", "public:", "code"))]
+            ? [block("Source", field(msg("Source"), "public:", "code"))]
             : [],
           "braced",
         ),
@@ -237,7 +238,7 @@ export function createBlock(
       return block(
         "Include",
         "#include ",
-        field("Header", cpp ? "<iostream>" : "<stdio.h>"),
+        field(msg("Header"), cpp ? "<iostream>" : "<stdio.h>"),
       );
     case "Define":
       return block(
@@ -245,7 +246,7 @@ export function createBlock(
         "#define ",
         name(fresh("LIMIT")),
         " ",
-        field("Value", "10"),
+        field(msg("Value"), "10"),
       );
     case "Variable":
       if (members && !cpp)
@@ -267,7 +268,7 @@ export function createBlock(
           " ",
           name(fresh("items")),
           "[",
-          field("Size", "3"),
+          field(msg("Size"), "3"),
           "];",
         );
       return block(
@@ -276,7 +277,7 @@ export function createBlock(
         " ",
         name(fresh("items")),
         "[",
-        field("Size", ""),
+        field(msg("Size"), ""),
         "] = ",
         value(list()),
         ";",
@@ -284,9 +285,9 @@ export function createBlock(
     case "Set item":
       return block(
         "Assign",
-        input("Array", reference(variable)),
+        input(msg("Array"), reference(variable)),
         "[",
-        input("Index", number()),
+        input(msg("Index"), number()),
         "] ",
         operator("="),
         " ",
@@ -296,7 +297,7 @@ export function createBlock(
     case "Assign":
       return block(
         "Assign",
-        field("Target", variable),
+        field(msg("Target"), variable),
         " ",
         operator("="),
         " ",
@@ -304,14 +305,19 @@ export function createBlock(
         ";",
       );
     case "Change":
-      return block("Change", field("Target", variable), operator("++"), ";");
+      return block(
+        "Change",
+        field(msg("Target"), variable),
+        operator("++"),
+        ";",
+      );
     case "Call":
       return call("calculate", [], false);
     case "Print number":
       if (cpp) return output(variable === "0" ? number() : reference(variable));
       return block(
         "Print",
-        field("Function", "printf"),
+        field(msg("Function"), "printf"),
         "(",
         args([
           text(format(false) + "\n"),
@@ -323,7 +329,7 @@ export function createBlock(
       if (cpp) return output(text());
       return block(
         "Print",
-        field("Function", "puts"),
+        field(msg("Function"), "puts"),
         "(",
         args([text()]),
         ");",
@@ -332,14 +338,14 @@ export function createBlock(
       if (cpp)
         return block(
           "Stream",
-          field("Stream", "std::cin"),
+          field(msg("Stream"), "std::cin"),
           " >> ",
           { ...args([reference(variable)]), separator: " >> " },
           ";",
         );
       return block(
         "Read",
-        field("Function", "scanf"),
+        field(msg("Function"), "scanf"),
         "(",
         args([
           text(format(true)),
@@ -354,16 +360,16 @@ export function createBlock(
       return block(
         "If",
         "if (",
-        input("Condition", comparison()),
+        input(msg("Condition"), comparison()),
         ") ",
-        body("Then"),
-        ...(tool === "If / else" ? [" else ", body("Else")] : []),
+        body(msg("Then")),
+        ...(tool === "If / else" ? [" else ", body(msg("Else"))] : []),
       );
     case "While":
       return block(
         "While",
         "while (",
-        input("Condition", number()),
+        input(msg("Condition"), number()),
         ") ",
         body(),
       );
@@ -373,18 +379,18 @@ export function createBlock(
         "do ",
         body(),
         " while (",
-        input("Condition", number()),
+        input(msg("Condition"), number()),
         ");",
       );
     case "For each":
       return block(
         "Range",
         "for (",
-        field("Type", "const auto&", "type"),
+        field(msg("Type"), "const auto&", "type"),
         " ",
         name(fresh("item")),
         " : ",
-        input("Range", reference(variable)),
+        input(msg("Range"), reference(variable)),
         ") ",
         body(),
       );
@@ -397,11 +403,11 @@ export function createBlock(
         " ",
         name(counter),
         " = ",
-        input("From", number()),
+        input(msg("From"), number()),
         "; ",
-        input("Condition", comparison(reference(counter), number("3"))),
+        input(msg("Condition"), comparison(reference(counter), number("3"))),
         "; ",
-        field("Step", "++", "operator"),
+        field(msg("Step"), "++", "operator"),
         name(counter),
         ") ",
         body(),
@@ -421,11 +427,11 @@ export function createBlock(
       return block(
         "Operation",
         "(",
-        input("Left", number()),
+        input(msg("Left"), number()),
         " ",
         operator("+"),
         " ",
-        input("Right", number("1")),
+        input(msg("Right"), number("1")),
         ")",
       );
     case "Compare":
@@ -434,11 +440,11 @@ export function createBlock(
       return block(
         "Logic",
         "(",
-        input("Left", number("1")),
+        input(msg("Left"), number("1")),
         " ",
         operator("&&"),
         " ",
-        input("Right", number("1")),
+        input(msg("Right"), number("1")),
         ")",
       );
     case "Unary":
@@ -450,27 +456,27 @@ export function createBlock(
     case "Lookup":
       return block(
         "Lookup",
-        input("Array", reference(variable)),
+        input(msg("Array"), reference(variable)),
         "[",
-        input("Index", number()),
+        input(msg("Index"), number()),
         "]",
       );
     case "Choose":
       return block(
         "Choose",
         "(",
-        input("Condition", number("1")),
+        input(msg("Condition"), number("1")),
         " ? ",
-        input("Yes", number("1")),
+        input(msg("Yes"), number("1")),
         " : ",
-        input("No", number()),
+        input(msg("No"), number()),
         ")",
       );
     case "Comment":
-      return block("Comment", field("Comment", "// Note", "code"));
+      return block("Comment", field(msg("Comment"), "// Note", "code"));
     case "Expression":
-      return block("Expression", field("Expression", "0", "code"));
+      return block("Expression", field(msg("Expression"), "0", "code"));
     case "Source":
-      return block("Source", field("Source", "/* Source */", "code"));
+      return block("Source", field(msg("Source"), "/* Source */", "code"));
   }
 }

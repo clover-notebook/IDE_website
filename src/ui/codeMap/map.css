@@ -137,7 +137,9 @@ dialog:has(.code-map) .modal-body {
   color: var(--soft);
   border: 1px solid var(--line);
 }
+/* The canvas uses the same physical coordinates as the source in all locales. */
 .map-stage {
+  direction: ltr;
   min-height: 0;
   flex: 1;
   overflow: hidden;

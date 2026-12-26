@@ -1,3 +1,4 @@
+import { t } from "../../i18n/translate.ts";
 import {
   Focus,
   Maximize,
@@ -44,14 +45,15 @@ export function Canvas(
     resetView,
   } = useMapView(props);
   return (
-    <section className="map-work" aria-label="Diagram">
+    <section className="map-work" aria-label={t("Diagram")}>
       <div className="map-options">
         <button
           aria-pressed={variables}
           onClick={toggleVariables}
-          title="Show parameters, variables and return values"
+          title={t("Show parameters, variables and return values")}
         >
-          <Variable /> Variables
+          <Variable />
+          {t("Variables")}
         </button>
         <button
           aria-pressed={focus}
@@ -59,17 +61,18 @@ export function Canvas(
           onClick={toggleFocus}
           title={
             limited
-              ? "Large map · Search for a block to focus on"
-              : "Show only the selected block and its connections"
+              ? t("Large map · Search for a block to focus on")
+              : t("Show only the selected block and its connections")
           }
         >
-          <Focus /> Focus
+          <Focus />
+          {t("Focus")}
         </button>
         <span className="fill" />
         <button
           className="map-export"
-          aria-label="Download SVG"
-          title="Download the diagram as SVG"
+          aria-label={t("Download SVG")}
+          title={t("Download the diagram as SVG")}
           onClick={() => saveSvg(svg.current!, diagram, title)}
         >
           <Download /> <span>SVG</span>
@@ -79,7 +82,7 @@ export function Canvas(
         <svg
           ref={svg}
           role="group"
-          aria-label="Code diagram"
+          aria-label={t("Code diagram")}
           width="100%"
           height="100%"
           viewBox={viewBox(box)}
@@ -93,10 +96,11 @@ export function Canvas(
           }}
           {...events}
         >
-          <title>{title} · Code map</title>
+          <title>{t("{file} · Code map", { file: title })}</title>
           <desc>
-            Solid arrows show calls. Dashed arrows show references. Select a
-            symbol for its source locations.
+            {t(
+              "Solid arrows show calls. Dashed arrows show references. Select a symbol for its source locations.",
+            )}
           </desc>
           <Paper frame={frame} title={title} />
           <Drawing
@@ -108,7 +112,7 @@ export function Canvas(
       </div>
       <div className="map-controls">
         <IconButton
-          label="Zoom out"
+          label={t("Zoom out")}
           textLabel="−"
           onClick={() => zoomTo(view.zoom / 1.2)}
         >
@@ -116,26 +120,30 @@ export function Canvas(
         </IconButton>
         <button
           className="map-percent"
-          aria-label="Actual size"
-          title="Actual size · Center selection"
+          aria-label={t("Actual size")}
+          title={t("Actual size · Center selection")}
           onClick={centerSelection}
         >
           {Math.round(view.zoom * 100)}%
         </button>
         <IconButton
-          label="Zoom in"
+          label={t("Zoom in")}
           textLabel="+"
           onClick={() => zoomTo(view.zoom * 1.2)}
         >
           <Plus />
         </IconButton>
         <span className="separator" />
-        <IconButton label="Fit diagram" textLabel="Fit" onClick={fitDiagram}>
+        <IconButton
+          label={t("Fit diagram")}
+          textLabel={t("Fit")}
+          onClick={fitDiagram}
+        >
           <Maximize />
         </IconButton>
         <IconButton
-          label="Reset layout"
-          textLabel="Reset"
+          label={t("Reset layout")}
+          textLabel={t("Reset")}
           onClick={() => {
             reset();
             resetView();
@@ -144,8 +152,8 @@ export function Canvas(
           <RotateCcw />
         </IconButton>
         <span className="fill" />
-        <span className="map-key">Calls</span>
-        <span className="map-key uses">Uses</span>
+        <span className="map-key">{t("Calls")}</span>
+        <span className="map-key uses">{t("Uses")}</span>
       </div>
     </section>
   );

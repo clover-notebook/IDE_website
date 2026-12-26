@@ -151,6 +151,11 @@ dialog:has(.code-map) header select.map-cell {
 .visual-tools section[data-kind="In scope"] button span {
   font-family: var(--mono);
 }
+.visual-property :is(input, select, textarea),
+.visual-stage {
+  /* Keep C tokens and the coordinates of the wires in source order. */
+  direction: ltr;
+}
 .visual-stage {
   min-height: 0;
   flex: 1;

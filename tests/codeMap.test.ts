@@ -15,7 +15,12 @@ import {
   routes,
   withPins,
 } from "../src/codeMap/layout.ts";
-import { canMap, mapSources, type CodeGraph } from "../src/codeMap/model.ts";
+import {
+  canMap,
+  describeContext,
+  mapSources,
+  type CodeGraph,
+} from "../src/codeMap/model.ts";
 
 function map(doc: Doc, others: Doc[] = [], project = false) {
   return analyze(mapSources(doc, [doc, ...others], project));
@@ -62,7 +67,7 @@ test("the map distinguishes definitions, parameters and variables from calls and
   assert.equal(graph.symbols[5].owner, 4);
   const calls = graph.references.filter((r) => r.to === 2);
   assert.deepEqual(
-    calls.map((r) => r.context),
+    calls.map((r) => describeContext(r.context)),
     [
       "Initializes value",
       "Assignment to total · if (value)",
@@ -263,6 +268,21 @@ test("project maps resolve names across C and C++ implementation files and share
   assert.ok(
     graph.symbols.some((s) => s.name === "plain" && s.site?.file === c.id),
   );
+});
+
+test("the project header search order finds the configured header among unrelated files", () => {
+  const app = newDoc(
+    "src/run.cpp",
+    '#include "numbers.hpp"\nint main(){return score();}',
+  );
+  const header = newDoc("custom/numbers.hpp", "inline int score(){return 42;}");
+  const config = newDoc("clover-project.json", '{"include":["custom"]}');
+  const files = Array.from({ length: 1000 }, (_, i) =>
+    newDoc("unrelated/" + i + ".hpp", "int ignored;"),
+  );
+  const result = map(app, [...files, header, config]);
+  assert.equal(result.symbols.length, 2);
+  assert.equal(result.symbols[result.references[0].to].site?.file, header.id);
 });
 
 test("a private declaration cannot bind another file's public function", () => {

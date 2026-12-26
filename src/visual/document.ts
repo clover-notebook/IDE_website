@@ -1,3 +1,4 @@
+import { t } from "../i18n/translate.ts";
 import { languageOf } from "../language.ts";
 import { fileBytes } from "../contents.ts";
 import { MAX_FILE, type Doc } from "../model.ts";
@@ -15,10 +16,10 @@ import {
 import { createBlock } from "./palette.ts";
 
 export function visualSource(file: Doc, unit: string) {
-  if (file.bytes) throw Error("Choose a text file.");
+  if (file.bytes) throw Error(t("Choose a text file."));
   if (!file.cells && file.id === unit) return file.source;
   const cell = file.cells?.find((c) => c.id === unit && c.kind !== "markdown");
-  if (!cell) throw Error("Choose a code or declarations cell.");
+  if (!cell) throw Error(t("Choose a code or declarations cell."));
   return cell.source;
 }
 
@@ -36,7 +37,7 @@ export function applyVisual(
     !sameSource(original, current)
   )
     throw Error(
-      "The source changed. Keep a copy of your draft and reopen the editor.",
+      t("The source changed. Keep a copy of your draft and reopen the editor."),
     );
   if (visualSource(current, unit) === source) return current;
   const next = current.cells
@@ -49,7 +50,9 @@ export function applyVisual(
     : { ...current, source };
   if (fileBytes(next).length > MAX_FILE)
     throw Error(
-      "The updated file would exceed Clover’s 4 MB limit. Download the code or shorten the draft.",
+      t(
+        "The updated file would exceed Clover’s 4 MB limit. Download the code or shorten the draft.",
+      ),
     );
   return next;
 }
@@ -99,8 +102,9 @@ export function problem(
   if (draft.loose.length)
     return {
       node: draft.loose[0].node,
-      message:
+      message: t(
         "Connect the remaining value blocks or remove them before applying.",
+      ),
     };
   const index = indexDraft(draft);
   for (const node of index.nodes.values()) {
@@ -108,7 +112,7 @@ export function problem(
       if (field.control === "name" && !validName(field.text))
         return {
           node,
-          message: "Use a name that starts with a letter or underscore.",
+          message: t("Use a name that starts with a letter or underscore."),
         };
       if (
         !field.text.trim() &&
@@ -118,17 +122,15 @@ export function problem(
       )
         return {
           node,
-          message:
-            "Fill in the " +
-            field.label.toLowerCase() +
-            " on the " +
-            node.kind.toLowerCase() +
-            " block.",
+          message: t("Fill in the {field} field on the {block} block.", {
+            field: t(field.label),
+            block: t(node.kind),
+          }),
         };
       if (field.control === "number" && !validNumber(field.text))
         return {
           node,
-          message: "Enter a number or connect an expression instead.",
+          message: t("Enter a number or connect an expression instead."),
         };
     }
   }

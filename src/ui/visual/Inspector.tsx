@@ -1,3 +1,4 @@
+import { t } from "../../i18n/translate.ts";
 import { useId, useState } from "react";
 import {
   ArrowDown,
@@ -33,6 +34,7 @@ import {
   fields,
   groups,
   inputs,
+  kindNames,
   isBody,
   named,
   operatorKinds,
@@ -63,7 +65,7 @@ const types = [
 function Property({
   node,
   field,
-  label = field.label,
+  label = t(field.label),
   index,
   change,
   blur,
@@ -118,7 +120,7 @@ function Property({
         <input
           {...control}
           list={options.length ? list : undefined}
-          placeholder={label === "Size" ? "Automatic" : undefined}
+          placeholder={field.label === "Size" ? t("Automatic") : undefined}
         />
       )}
       {options.length > 0 && (
@@ -211,25 +213,25 @@ export function Inspector({
     return (
       <div className="visual-row">
         <IconButton
-          label={"Move " + label + " up"}
-          textLabel="Up"
+          label={t("Move {item} up", { item: label })}
+          textLabel={t("Up")}
           disabled={!at}
           onClick={() => shift(-1)}
         >
           <ArrowUp />
         </IconButton>
         <IconButton
-          label={"Move " + label + " down"}
-          textLabel="Down"
+          label={t("Move {item} down", { item: label })}
+          textLabel={t("Down")}
           disabled={at === group.items.length - 1}
           onClick={() => shift(1)}
         >
           <ArrowDown />
         </IconButton>
         <IconButton
-          label={"Remove " + label}
+          label={t("Remove {item}", { item: label })}
           disabled={!!group.separator && group.items.length === 1}
-          textLabel="Remove"
+          textLabel={t("Remove")}
           onClick={() => edit(() => removeBlock(frame, index, target.id))}
         >
           <Trash2 />
@@ -244,25 +246,29 @@ export function Inspector({
   return (
     <aside
       className="visual-inspector visual-scroll"
-      aria-label="Block properties"
+      aria-label={t("Block properties")}
     >
       <div className="visual-heading">
         <div>
           <span>
-            {start ? "Board" : free ? "Unconnected value" : node.kind}
+            {start
+              ? t("Board")
+              : free
+                ? t("Unconnected value")
+                : t(kindNames[node.kind])}
             {node.line && " · L" + node.line}
           </span>
           <h3>
             {start && node.kind === "Program"
-              ? index.lists.get(scope)!.label
+              ? t(index.lists.get(scope)!.label)
               : title(node)}
           </h3>
         </div>
-        {sequence && controls(node, list, "block")}
+        {sequence && controls(node, list, t("block"))}
         {free && (
           <IconButton
-            label="Remove block"
-            textLabel="Remove"
+            label={t("Remove block")}
+            textLabel={t("Remove")}
             onClick={() => edit(() => removeBlock(frame, index, node.id))}
           >
             <Trash2 />
@@ -271,46 +277,54 @@ export function Inspector({
       </div>
       {!start && owner && index.owner.get(scope) !== owner && (
         <button className="link" onClick={() => select(owner.id)}>
-          In {title(owner)} <ChevronRight />
+          {t("In {block}", { block: title(owner) })} <ChevronRight />
         </button>
       )}
       {node.kind === "Program" && (
         <p className="muted">
           {index.lists.get(scope)?.items.length
-            ? "Select a block to change its properties. Connect arrows to reorder steps."
+            ? t(
+                "Select a block to change its properties. Connect arrows to reorder steps.",
+              )
             : index.lists.get(scope)?.role === "file"
-              ? "Add Main to start a program, or add a function or declaration."
-              : "Add a statement or a value from Blocks."}
+              ? t(
+                  "Add Main to start a program, or add a function or declaration.",
+                )
+              : t("Add a statement or a value from Blocks.")}
         </p>
       )}
       {free && (
         <p className="warning">
-          Connect this output to an input or remove the block before applying.
+          {t(
+            "Connect this output to an input or remove the block before applying.",
+          )}
         </p>
       )}
       {fields(node).map((field) => property(node, field))}
       {definition && (
         <button className="link" onClick={() => open(bodies(definition)[0])}>
           <CornerDownRight />
-          Open {named(definition)} definition
+          {t("Open {name} definition", { name: named(definition) })}
         </button>
       )}
       {params && (
         <section>
-          <h4>Parameters</h4>
+          <h4>{t("Parameters")}</h4>
           {params.items.slice(0, limit).map((child, i) => (
             <div className="visual-parameter" key={child.id}>
               <div className="visual-row">
-                <b>Parameter {i + 1}</b>
+                <b>{t("Parameter {n}", { n: i + 1 })}</b>
                 <span className="fill" />
-                {controls(child, params, "parameter " + (i + 1))}
+                {controls(child, params, t("parameter {n}", { n: i + 1 }))}
               </div>
               <div className="visual-row">
                 {fields(child).map((field) =>
                   property(
                     child,
                     field,
-                    "Parameter " + (i + 1) + " " + field.label.toLowerCase(),
+                    field.label === "Name"
+                      ? t("Parameter {n} name", { n: i + 1 })
+                      : t("Parameter {n} type", { n: i + 1 }),
                   ),
                 )}
               </div>
@@ -323,13 +337,13 @@ export function Inspector({
             }
           >
             <Plus />
-            Add parameter
+            {t("Add parameter")}
           </button>
         </section>
       )}
       {(sockets.length > 0 || collection) && (
         <section>
-          <h4>Inputs</h4>
+          <h4>{t("Inputs")}</h4>
           {sockets.slice(0, limit).map(({ label, value }, i) => {
             const socket = portKey("input", value.id);
             const parameter = parameters?.[i];
@@ -339,27 +353,28 @@ export function Inspector({
                 <div className="visual-row">
                   <button
                     className="visual-value"
-                    title={"Inspect " + label}
+                    title={t("Inspect {name}", { name: t(label) })}
                     onClick={() => select(value.id)}
                   >
-                    {label}{" "}
+                    {t(label)}{" "}
                     <small>
-                      {(parameter && named(parameter)) || value.kind}
+                      {(parameter && named(parameter)) ||
+                        t(kindNames[value.kind])}
                     </small>
                     <ChevronRight />
                   </button>
                   <span className="fill" />
                   <IconButton
-                    label={"Replace " + label}
-                    textLabel="Wire"
+                    label={t("Replace {name}", { name: t(label) })}
+                    textLabel={t("Wire")}
                     aria-pressed={pending === socket}
                     onClick={() => port(socket)}
                   >
                     <Waypoints />
                   </IconButton>
                   <IconButton
-                    label={"Disconnect " + label}
-                    textLabel="Free"
+                    label={t("Disconnect {name}", { name: t(label) })}
+                    textLabel={t("Free")}
                     onClick={() =>
                       edit(() => ({
                         ...frame,
@@ -373,7 +388,7 @@ export function Inspector({
                 </div>
                 {simple ? (
                   <div className="visual-inline">
-                    {property(value, fields(value)[0], label)}
+                    {property(value, fields(value)[0], t(label))}
                   </div>
                 ) : (
                   <button
@@ -383,7 +398,8 @@ export function Inspector({
                     <code>{emit(value, indent).slice(0, 180)}</code>
                   </button>
                 )}
-                {collection && controls(value, collection, label.toLowerCase())}
+                {collection &&
+                  controls(value, collection, t(label).toLowerCase())}
               </div>
             );
           })}
@@ -393,14 +409,14 @@ export function Inspector({
               onClick={() => addItem(collection, number())}
             >
               <Plus />
-              {collection.role === "items" ? "Add item" : "Add argument"}
+              {collection.role === "items" ? t("Add item") : t("Add argument")}
             </button>
           )}
         </section>
       )}
       {Math.max(sockets.length, params?.items.length ?? 0) > limit && (
         <button className="link" onClick={() => show((n) => n + 24)}>
-          Show more inputs
+          {t("Show more inputs")}
         </button>
       )}
       {!collection &&
@@ -408,19 +424,19 @@ export function Inspector({
         (sockets.length ? (
           <button className="link" onClick={() => extend(removeValue)}>
             <Trash2 />
-            Remove value
+            {t("Remove value")}
           </button>
         ) : (
           <button className="link" onClick={() => extend(addValue)}>
             <Plus />
-            Add value
+            {t("Add value")}
           </button>
         ))}
       {!!branches.length &&
         node.kind !== "Program" &&
         (!start || branches.length > 1) && (
           <section>
-            <h4>Boards</h4>
+            <h4>{t("Boards")}</h4>
             {branches.map((part) => (
               <button
                 key={part.id}
@@ -429,7 +445,10 @@ export function Inspector({
                 onClick={() => open(part)}
               >
                 <CornerDownRight />
-                Open {part.label} ({part.items.length})
+                {t("Open {name} ({number})", {
+                  name: t(part.label),
+                  number: part.items.length,
+                })}
               </button>
             ))}
           </section>
@@ -437,7 +456,7 @@ export function Inspector({
       {node.kind === "If" && branches.length === 1 && (
         <button className="link" onClick={() => extend(addElse)}>
           <Plus />
-          Add else
+          {t("Add else")}
         </button>
       )}
       {sequence && (
@@ -455,12 +474,12 @@ export function Inspector({
               }
             >
               <Copy />
-              Duplicate block
+              {t("Duplicate block")}
             </button>
           )}
           {destinations.length > 0 && (
             <select
-              aria-label="Move block to board"
+              aria-label={t("Move block to board")}
               value=""
               onChange={(event) => {
                 const destination = index.lists.get(event.target.value)!;
@@ -479,7 +498,7 @@ export function Inspector({
               }}
             >
               <option value="" disabled>
-                Move to board…
+                {t("Move to board…")}
               </option>
               {destinations.map(({ list, label }) => (
                 <option key={list.id} value={list.id}>
@@ -492,8 +511,8 @@ export function Inspector({
       )}
       {preview.length > 0 && (
         <section>
-          <h4>Generated code</h4>
-          <pre aria-label="Block source">
+          <h4>{t("Generated code")}</h4>
+          <pre aria-label={t("Block source")}>
             {preview.slice(0, 4000)}
             {preview.length > 4000 ? "\n…" : ""}
           </pre>

@@ -1,3 +1,4 @@
+import { t, msg } from "../i18n/translate.ts";
 import { parser } from "@lezer/cpp";
 import { Text } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
@@ -113,7 +114,7 @@ export function readDocument(
       owner?: Declaration,
     ) {
       if (--budget.symbols < 0)
-        throw Error("Too many declarations to map. Try a smaller document.");
+        throw Error(t("Too many declarations to map. Try a smaller document."));
       const symbol: Declaration = {
         kind,
         name,
@@ -132,7 +133,7 @@ export function readDocument(
     ) {
       if (!scope.owner) return;
       if (--budget.references < 0)
-        throw Error("Too many references to map. Try a smaller document.");
+        throw Error(t("Too many references to map. Try a smaller document."));
       const direct =
         binding ||
         ["Identifier", "ScopedIdentifier", "TypeIdentifier"].includes(
@@ -285,7 +286,7 @@ export function readDocument(
       const name = functionName(node, source);
       const body = node.getChild("CompoundStatement");
       if (!name || !body) {
-        warnings.add("Some function definitions could not be read.");
+        warnings.add(t("Some function definitions could not be read."));
         return;
       }
       const fn = declare(
@@ -307,7 +308,7 @@ export function readDocument(
       if (!body || !capture) return;
       const fn = declare(
         "Lambda",
-        name ?? "λ at L" + site(capture).line,
+        name ?? "λ · L" + site(capture).line,
         capture,
         snippet(node.from, body.from),
       );
@@ -357,7 +358,9 @@ export function readDocument(
           declare("Macro", identifier(name), name, text(node));
         if (/^#\s*(if|elif|else)/.test(text(node)))
           warnings.add(
-            "Preprocessor conditions are not evaluated. All branches may appear.",
+            t(
+              "Preprocessor conditions are not evaluated. All branches may appear.",
+            ),
           );
         return;
       }
@@ -462,7 +465,7 @@ export function readDocument(
       enter(n) {
         if (n.type.isError)
           warnings.add(
-            "Some syntax could not be read. The map may be incomplete.",
+            t("Some syntax could not be read. The map may be incomplete."),
           );
       },
     });
@@ -474,7 +477,7 @@ export function readDocument(
         "Cell",
         "Cell " + numbers.get(unit.id),
         first,
-        "Notebook code",
+        msg("Notebook code"),
       );
       cell.site.len = 0;
       cell.steps = steps(tree.topNode);
