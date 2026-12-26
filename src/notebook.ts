@@ -1,5 +1,15 @@
 import { resolvePath } from "./paths.ts";
+import type { Language } from "./language.ts";
 import { staleCell, type Cell, type Doc, type ExecutionMode } from "./model.ts";
+import { t } from "./i18n/translate.ts";
+
+// What the compiler calls the cells of a notebook, such as "cell-3.c".
+export const cellFile = /^cell-(\d+)\.(?:c|cpp)$/;
+/** The position of the cell that a message is about. */
+export function cellIndex(file: string) {
+  const match = cellFile.exec(file);
+  return match ? Number(match[1]) - 1 : undefined;
+}
 
 // Capture the source as it ran. Never include a cell's mutable output or
 // consult its current contents to reconstruct the value of a variable.
@@ -40,12 +50,17 @@ export function planNotebook(
   selected?: number,
   history: Step[] = [],
   mode: ExecutionMode = "free",
+  {
+    language = "c",
+    // In Free mode the variables live on for the next cell.
+    livesOn = mode === "free",
+  }: { language?: Language; livesOn?: boolean } = {},
 ) {
   if (
     selected !== undefined &&
     (!cells[selected] || cells[selected].kind === "markdown")
   )
-    throw Error("Select a Code or Declarations cell to run.");
+    throw Error(t("Select a Code or Declarations cell to run."));
   const through = mode === "top-to-bottom";
   const previous = selected === undefined || through ? [] : history;
   const fresh = cells
@@ -55,35 +70,49 @@ export function planNotebook(
         (selected === undefined || (through ? i <= selected : i === selected)),
     )
     .map(({ id, source, kind }) => ({ id, source, kind }));
-  if (!fresh.length) throw Error("Select a Code or Declarations cell to run.");
+  if (!fresh.length)
+    throw Error(t("Select a Code or Declarations cell to run."));
   const steps = [...previous, ...fresh];
   if (
     steps.length > MAX_STEPS ||
     steps.reduce((n, c) => n + c.source.length, 0) > 8 * 1024 * 1024
   )
-    throw Error("Notebook session full. Restart the session or use Run All.");
+    throw Error(
+      t("Notebook session full. Restart the session or use Run All."),
+    );
 
+  const extension = language === "c++" ? "cpp" : "c";
   const positions = new Map(cells.map((c, i) => [c.id, i]));
   const indices = steps.map((step) => positions.get(step.id) ?? -1);
   const names = steps.map((step, i) => {
     const cell = cells[indices[i]];
     return cell?.source === step.source && cell.kind === step.kind
-      ? `cell-${indices[i] + 1}.c`
-      : `execution-${i + 1}.c`;
+      ? `cell-${indices[i] + 1}.${extension}`
+      : `execution-${i + 1}.${extension}`;
   });
   return {
     steps,
     indices,
     replay: previous.length,
-    source: notebookSource(steps, names),
+    source: notebookSource(steps, names, language === "c++", livesOn),
   };
 }
 
-function notebookSource(steps: Step[], names: string[]) {
-  const prologue = [
-    "#include <stdio.h>",
-    '__attribute__((import_module("clover"), import_name("cell"))) void clover_cell(int);',
-  ];
+/** What notebookSource adds between the cells. No analysis tool shows it. */
+export const generatedStatement =
+  /^(?:\(void\)arg[cv]|std::cout\.flush\(\)|fflush\(NULL\)|clover_cell\(\d+\));$/;
+
+function notebookSource(
+  steps: Step[],
+  names: string[],
+  cpp: boolean,
+  livesOn: boolean,
+) {
+  const boundary =
+    '__attribute__((import_module("clover"), import_name("cell"))) void clover_cell(int);';
+  const prologue = cpp
+    ? ["#include <cstdio>", "#include <iostream>", `extern "C" ${boundary}`]
+    : ["#include <stdio.h>", boundary];
   const body = ["int main(int argc, char **argv) {", "(void)argc; (void)argv;"];
   // Use one definition per Declarations cell, in its original file-scope slot.
   const declarations = new Map<string, number>();
@@ -91,7 +120,10 @@ function notebookSource(steps: Step[], names: string[]) {
   steps.forEach((s, i) => {
     if (s.kind === "declarations") declarations.set(s.id, i);
   });
-  const mark = (i: number) => `fflush(NULL); clover_cell(${i});`;
+  // C++ streams have a buffer of their own once a program separates them from
+  // those of C.
+  const flush = cpp ? "std::cout.flush(); " : "";
+  const mark = (i: number) => `${flush}fflush(NULL); clover_cell(${i});`;
   let scopes = 0;
   for (const [i, c] of steps.entries()) {
     body.push(mark(i));
@@ -116,11 +148,13 @@ function notebookSource(steps: Step[], names: string[]) {
   }
   // A return or exit inside a cell skips this final boundary. Such a program
   // cannot be extended with another step and must not replace the session.
+  // C++ destroys its objects at the end of their scopes. If they live on for the
+  // next cell, the last step ends before, so that nothing of it is shown.
+  const end = [mark(steps.length), "}".repeat(scopes)];
   return [
     ...prologue,
     ...body,
-    "}".repeat(scopes),
-    mark(steps.length),
+    ...(cpp && livesOn ? end : end.reverse()),
     "return 0;",
     "}",
     "",
@@ -133,6 +167,8 @@ export type Problem = {
   severity: "warning" | "error" | "note";
   message: string;
   hint?: string;
+  // Folders of the project where a missing header is.
+  folders?: string[];
 };
 export function diagnostics(raw: string) {
   const text = raw
@@ -165,3 +201,18 @@ export function diagnostics(raw: string) {
   }
   return { text, problems };
 }
+
+const outsideOfMain =
+  /^(function definition is not allowed here|(templates|namespaces) can only be (declared|defined) in|templates cannot be declared inside of a local class)/;
+/** Says where in a notebook goes what can't be inside of a function. */
+export const explainCells = (problems: Problem[]) =>
+  problems.map((problem) =>
+    cellIndex(problem.file) !== undefined && outsideOfMain.test(problem.message)
+      ? {
+          ...problem,
+          hint: t(
+            "A code cell runs inside main. Put functions, templates and namespaces in a Declarations cell.",
+          ),
+        }
+      : problem,
+  );

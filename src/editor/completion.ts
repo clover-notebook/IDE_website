@@ -1,3 +1,4 @@
+import { languageOf } from "../language.ts";
 import type { Doc } from "../model.ts";
 import { planNotebook, type Step } from "../notebook.ts";
 
@@ -32,6 +33,7 @@ export function completionSource(
       index,
       [...earlier, ...steps],
       file.executionMode,
+      { language: languageOf(file) },
     ).source;
     offset = code.indexOf(marker);
     if (offset < 0) throw Error("No cursor in generated source");
@@ -45,7 +47,70 @@ export function completionSource(
   return { code, line, column };
 }
 
-export type Suggest = (source: string, offset: number) => Promise<string>;
+// Asks Clang what fits at a position: names, or the parameters of a call.
+export type Suggest = (
+  source: string,
+  offset: number,
+  kind?: "names" | "parameters",
+) => Promise<string>;
+
+// How a completion starts: after "." or "->", after "::", or anywhere else.
+export type Place = "member" | "scope" | "anywhere";
+
+// Clang names every constructor, operator and hidden member too.
+export function cppOptions(output: string, place: Place) {
+  const found = new Map<
+    string,
+    { type: string; detail?: string; forms: string[] }
+  >();
+  for (const row of output.split("\n")) {
+    const match =
+      /^COMPLETION: ([A-Za-z_]\w*)(?: \(([^)]*)\))?(?: : (.*))?$/.exec(
+        row.replace(/\bstd::__\w+::/g, "std::"),
+      );
+    if (!match) continue;
+    const [, label, marks = "", pattern = label] = match;
+    if (label === "Pattern" || /Hidden|Inaccessible/.test(marks)) continue;
+    // Names that only the library itself may use.
+    if (/^_[_A-Z]/.test(label)) continue;
+    const [, result, shown] = /^(?:\[#(.*?)#\])?(.*)$/.exec(pattern)!;
+    const scope = shown.endsWith("::");
+    // "std::vector" is also a name inside of itself.
+    if (scope && place === "member") continue;
+    const callable = /^\w+(<.*>)?\(/.test(shown);
+    const text = shown.replace(/<#|#>|\{#|#\}|\[#|#\]/g, "");
+    const known = found.get(label);
+    if (known) {
+      if (callable) known.forms.push((result ? result + " " : "") + text);
+      continue;
+    }
+    found.set(label, {
+      type: scope
+        ? "namespace"
+        : callable
+          ? place === "member"
+            ? "method"
+            : "function"
+          : result
+            ? place === "member"
+              ? "property"
+              : "variable"
+            : "type",
+      detail: result,
+      forms: callable ? [(result ? result + " " : "") + text] : [],
+    });
+  }
+  return [...found].map(([label, { type, detail, forms }]) => ({
+    label,
+    type,
+    detail,
+    // A function can have dozens of forms.
+    info: forms.length
+      ? forms.slice(0, 6).join("\n") + (forms.length > 6 ? "\n…" : "")
+      : undefined,
+    boost: 5,
+  }));
+}
 
 // The same API provides field types and callable signatures on Ctrl+Space.
 // Keep insertions to bare identifiers, including function-pointer fields.

@@ -1,11 +1,18 @@
+import type { LanguageSetting } from "./i18n/languages.ts";
+import { isCppSource, type Language, isNotebook } from "./language.ts";
 import { basename, dirname, join, parents, splitExtension } from "./paths.ts";
 import { readCharts, readSeries, type Chart } from "./charts.ts";
 import { mediaLimits, readPictures, type Picture } from "./media.ts";
 import { joinFormat, splitFormat, type TextFormat } from "./textFormat.ts";
+import { defaultCodeFont, type CodeFont } from "./codeFonts.ts";
+import { defaultGlassTransparency } from "./glassTransparency.ts";
 import { defaultMinimapLook, type MinimapLook } from "./minimap.ts";
 import { defaultMotionSpeed, type MotionSpeed } from "./motionSpeed.ts";
-import type { ThemeSettings } from "./theme.ts";
+import { defaultPrintOptions, type PrintOptions } from "./print/options.ts";
+import { defaultTheme, type ThemeSettings } from "./theme.ts";
+import { defaultStrictness, type Strictness } from "./strictness.ts";
 import { defaultZoom } from "./zoom.ts";
+import { t } from "./i18n/translate.ts";
 
 export type Kind = "code" | "markdown" | "declarations";
 export type Series = { name: string; points: [number, number][] };
@@ -31,6 +38,8 @@ export type Doc = {
   bytes?: Uint8Array;
   cells?: Cell[];
   executionMode?: ExecutionMode;
+  // Only for a notebook in C++. Use languageOf for any file.
+  language?: Language;
 };
 export type Workspace = {
   files: Doc[];
@@ -47,6 +56,10 @@ export type Workspace = {
   // Present if the workspace is one branch of a repository on GitHub. Such a
   // workspace is saved with commits and is left out of sync.
   repository?: OpenedRepository;
+  // Present while it holds code from a link that the user has not trusted yet.
+  // Nothing in it runs until then, and it is not synced. The value says which
+  // repository the code is from, if any: "owner/name".
+  untrusted?: { repository?: string };
 };
 // The branch as it was when it was opened or last committed to. The workspace's
 // changes are its differences from this.
@@ -101,25 +114,57 @@ export const standardYears: Partial<Record<Standard, number>> = {
   c99: 1999,
   c90: 1990,
 } satisfies Record<Extract<Standard, `c${string}`>, number>;
-// Only the separate developer build enables unfinished standards.
-export const c23Preview = import.meta.env?.MODE === "c23-preview";
-export const comingSoon =
-  "Coming soon. We’re finishing C23 support in the standard library.";
 export function isC23(standard: Standard) {
   return standard === "c23" || standard === "gnu23";
 }
-export function availableStandard(value: unknown): value is Standard {
-  return standards.some((id) => id === value && (c23Preview || !isC23(id)));
-}
-export function restoreStandard(value: unknown): Standard {
-  if (availableStandard(value)) return value;
-  return value === "gnu23" ? "gnu17" : "c17";
-}
+export const restoreStandard = (value: unknown): Standard =>
+  standards.find((id) => id === value) ?? "c17";
+export const cppStandards = [
+  "c++26",
+  "c++23",
+  "c++20",
+  "c++17",
+  "c++14",
+  "c++11",
+  "c++03",
+  "c++98",
+  "gnu++26",
+  "gnu++23",
+  "gnu++20",
+  "gnu++17",
+  "gnu++14",
+  "gnu++11",
+  "gnu++03",
+  "gnu++98",
+] as const;
+export type CppStandard = (typeof cppStandards)[number];
+// ISO/IEC 14882 publication years. C++26 is not published yet.
+export const cppStandardYears: Partial<Record<CppStandard, number>> = {
+  "c++23": 2024,
+  "c++20": 2020,
+  "c++17": 2017,
+  "c++14": 2014,
+  "c++11": 2011,
+  "c++03": 2003,
+  "c++98": 1998,
+};
+export const restoreCppStandard = (value: unknown): CppStandard =>
+  cppStandards.find((id) => id === value) ?? "c++23";
+export type ParameterHelp = "Hold Ctrl" | "Automatic" | "Off";
+// It was Alt before, which also opens the menu bar in Firefox.
+export const restoreParameterHelp = (value: unknown): ParameterHelp =>
+  value === "Automatic" || value === "Off" ? value : "Hold Ctrl";
 export type Dock = "Bottom" | "Right" | "Floating" | "Full screen";
 export type Settings = ThemeSettings & {
+  language: LanguageSetting;
   standard: Standard;
+  cppStandard: CppStandard;
   optimization: "0" | "1" | "2" | "3" | "s";
-  warnings: boolean;
+  strictness: Strictness;
+  /** The setup window was shown, or closed, once. */
+  setUp: boolean;
+  /** The guided tour was offered on a first visit and answered, or taken. */
+  welcomed: boolean;
   project: boolean;
   args: string;
   limit: number;
@@ -127,45 +172,65 @@ export type Settings = ThemeSettings & {
   // Percent of the automatic interface size. One of zoomLevels in zoom.ts.
   zoom: number;
   motionSpeed: MotionSpeed;
-  // An experiment, see ui/liquidGlass.
+  // See ui/liquidGlass.
   liquidGlass: boolean;
+  glassTransparency: number;
+  codeFont: CodeFont;
   font: number;
+  // Draw pairs such as != as one symbol.
+  ligatures: boolean;
   indent: number;
-  parameterHelp: "Hold Alt" | "Automatic" | "Off";
+  parameterHelp: ParameterHelp;
   wrap: boolean;
   minimap: boolean;
   minimapLook: MinimapLook;
   dock: Dock;
+  /** The soft animation in the empty terminal. */
+  terminalLife: boolean;
   reveal: "On run" | "On input or error" | "Manual";
   clear: boolean;
   inlineErrors: boolean;
+  // Whether Clang looks for mistakes while the user types.
+  liveCheck: boolean;
+  // Programs stop at the first mistake with memory or arithmetic.
+  runChecks: boolean;
   autoComplete: boolean;
+  print: PrintOptions;
 };
 export const defaults: Settings = {
+  language: "auto",
   standard: "c17",
+  cppStandard: "c++23",
   optimization: "0",
-  warnings: true,
+  strictness: defaultStrictness,
+  setUp: false,
+  welcomed: false,
   project: false,
   args: "",
   limit: 30,
-  theme: "dark",
-  otherTheme: "light",
-  themeColors: {},
+  ...defaultTheme("dark"),
   density: "default",
   zoom: defaultZoom,
   motionSpeed: defaultMotionSpeed,
-  liquidGlass: false,
+  liquidGlass: true,
+  glassTransparency: defaultGlassTransparency,
+  codeFont: defaultCodeFont,
   font: 14,
+  ligatures: false,
   indent: 4,
-  parameterHelp: "Hold Alt",
+  parameterHelp: "Hold Ctrl",
   wrap: false,
   minimap: true,
   minimapLook: defaultMinimapLook,
   dock: "Bottom",
+  terminalLife: true,
   reveal: "On run",
   clear: true,
   inlineErrors: true,
+  liveCheck: true,
+  runChecks: false,
   autoComplete: true,
+  print: defaultPrintOptions,
 };
 export const uid = () => crypto.randomUUID();
 export const cell = (kind: Kind = "code", source = ""): Cell => ({
@@ -181,6 +246,14 @@ int main(void) {
     return 0;
 }
 `;
+export const helloCpp = `#include <iostream>
+
+int main() {
+    std::cout << "Hello, Clover!\\n";
+}
+`;
+export const startOf = (name: string) =>
+  name.endsWith(".c") ? hello : isCppSource(name) ? helloCpp : "";
 // Names that every system can store. A leading "-" would read as a compiler
 // option.
 const portable = (name: string) =>
@@ -208,7 +281,7 @@ export function validFolder(path: string) {
           part.length > 0 &&
           part.length <= 64 &&
           portable(part) &&
-          !/\.(c|h|ccnb|txt|md|csv|json|dat)$/i.test(part) &&
+          !/\.(c|h|ccnb|cppcnb|txt|md|csv|json|dat)$/i.test(part) &&
           !["__wasm_idle_build", ".git"].includes(part.toLowerCase()),
       )
   );
@@ -220,24 +293,29 @@ export function validPath(path: string) {
     return false;
   return (!folder || validFolder(folder)) && validName(basename(path));
 }
+export const { compare: compareNames } = new Intl.Collator(undefined, {
+  numeric: true,
+});
 export function allFolders(w: { files: Doc[]; folders?: string[] }) {
   return [
     ...new Set([
       ...(w.folders ?? []).flatMap((path) => [...parents(path), path]),
       ...w.files.flatMap((f) => parents(f.name)),
     ]),
-  ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  ].sort(compareNames);
 }
 export function checkPath(path: string) {
   if (!validPath(path))
     throw Error(
-      'Choose a shorter filename without < > : " \\ | ? * or a dot or space at the end.',
+      t(
+        'Choose a shorter filename without < > : " \\ | ? * or a dot or space at the end.',
+      ),
     );
 }
 export function newDoc(name: string, source?: string): Doc {
   checkPath(name);
   const id = uid();
-  if (name.endsWith(".ccnb"))
+  if (isNotebook(name))
     return {
       id,
       name,
@@ -245,11 +323,13 @@ export function newDoc(name: string, source?: string): Doc {
       ...(source === undefined
         ? { cells: [cell()], executionMode: "free" }
         : decodeNotebook(source)),
+      // Its name says it.
+      ...(name.endsWith(".cppcnb") && { language: undefined }),
     };
   return {
     id,
     name,
-    ...splitFormat(source ?? (name.endsWith(".c") ? hello : "")),
+    ...splitFormat(source ?? startOf(name)),
   };
 }
 // A free path for a new file. A folder can hold the wanted name too.
@@ -287,6 +367,8 @@ export function serialize(file: Doc, includeOutput = true) {
           file.executionMode === "top-to-bottom"
             ? file.executionMode
             : undefined,
+        // Only for a C++ notebook that is still a .ccnb file.
+        language: file.language === "c++" ? file.language : undefined,
         cells: cells.map(({ kind, source }, i) => ({
           kind,
           source,
@@ -330,7 +412,7 @@ export function serialize(file: Doc, includeOutput = true) {
   );
 }
 function readOutput(o: Output): Output {
-  if (!o || typeof o.text !== "string") throw Error("Invalid cell output.");
+  if (!o || typeof o.text !== "string") throw Error(t("Invalid cell output."));
   return {
     text: o.text,
     series: readSeries(o.series),
@@ -343,12 +425,13 @@ function readOutput(o: Output): Output {
 export function decodeNotebook(source: string): {
   cells: Cell[];
   executionMode: ExecutionMode;
+  language?: Language;
 } {
   let data;
   try {
     data = JSON.parse(source);
   } catch {
-    throw Error("This .ccnb file is not valid JSON.");
+    throw Error(t("This notebook file is not valid JSON."));
   }
   if (
     !data ||
@@ -357,23 +440,30 @@ export function decodeNotebook(source: string): {
     !Array.isArray(data.cells) ||
     data.cells.length > 200
   )
-    throw Error("Expected a CLOVER notebook (version 1, up to 200 cells).");
+    throw Error(t("Expected a CLOVER notebook (version 1, up to 200 cells)."));
   const { executionMode = "free" } = data;
   if (executionMode !== "free" && executionMode !== "top-to-bottom")
-    throw Error("Unknown notebook execution mode.");
+    throw Error(t("Unknown notebook execution mode."));
+  const { language = "c" } = data;
+  if (language !== "c" && language !== "c++")
+    throw Error(t("This notebook is in a language that Clover doesn’t know."));
   const cells = data.cells.map((c: Cell, i: number) => {
     if (
       !c ||
       !["code", "markdown", "declarations"].includes(c.kind) ||
       typeof c.source !== "string"
     )
-      throw Error(`Invalid cell ${i + 1}.`);
+      throw Error(t("Invalid cell {number}.", { number: i + 1 }));
     return {
       ...cell(c.kind, c.source),
       output: c.output === undefined ? undefined : readOutput(c.output),
     };
   });
-  return { executionMode, cells: cells.length ? cells : [cell()] };
+  return {
+    executionMode,
+    ...(language === "c++" && { language }),
+    cells: cells.length ? cells : [cell()],
+  };
 }
 export function staleCell(c: Cell): Cell {
   return c.output && !c.output.stale
@@ -409,7 +499,7 @@ export function argv(command: string) {
     }
   }
   if (quote || escape)
-    throw Error("Close the quote or escape in program arguments.");
+    throw Error(t("Close the quote or escape in program arguments."));
   if (active) words.push(word);
   return words;
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openExamples } from "./examples";
 
 const longFile = Array.from(
   { length: 1500 },
@@ -6,7 +7,7 @@ const longFile = Array.from(
 ).join("\n");
 
 async function openFile(page: Page, name: string, text: string) {
-  await page.goto("./");
+  await openExamples(page);
   await page
     .locator('input[type="file"]')
     .first()
@@ -179,7 +180,8 @@ test("right-click and Settings choose the same transparency and size, and they a
   await openFile(page, "long.c", longFile);
   await expect(map(page)).toBeVisible();
   const width = await mapWidth(page);
-  const opacity = await canvasOpacity(page);
+  // It starts 20% transparent.
+  const opacity = (await canvasOpacity(page)) / 0.8;
 
   await map(page).click({ button: "right" });
   const menu = page.getByRole("menu");
@@ -217,7 +219,7 @@ test("right-click and Settings choose the same transparency and size, and they a
 });
 
 test("a notebook's minimap has the same menu", async ({ page }) => {
-  await page.goto("./");
+  await openExamples(page);
   await expect(map(page)).toBeVisible();
   const width = await mapWidth(page);
   await map(page).click({ button: "right" });

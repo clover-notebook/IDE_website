@@ -5,11 +5,14 @@ import {
   PanelLeft,
   Play,
   Search,
+  ShieldCheck,
   Square,
   SquareTerminal,
 } from "lucide-react";
+import type { Language } from "../language";
 import {
-  availableStandard,
+  cppStandards,
+  cppStandardYears,
   standards,
   standardYears,
   type Doc,
@@ -17,13 +20,21 @@ import {
 } from "../model";
 import type { Runner } from "../runtime/useRunner";
 import { BrandSignature } from "../ui/Brand";
-import { IconButton, TextOnly } from "../ui/common";
+import { IconButton, keyHint, TextOnly } from "../ui/common";
 import { isRunnable } from "../workspace";
 import type { MenuAt } from "./Menu";
-import type { Commands, Menus } from "./types";
+import {
+  menuNames,
+  type Action,
+  type Commands,
+  type MenuName,
+  type Menus,
+} from "./types";
+import { t } from "../i18n/translate";
 
 export function TopBar({
   file,
+  language,
   settings: s,
   runner: r,
   menus,
@@ -32,6 +43,7 @@ export function TopBar({
   commands: c,
 }: {
   file?: Doc;
+  language: Language;
   settings: Settings;
   runner: Runner;
   menus: Menus;
@@ -42,6 +54,22 @@ export function TopBar({
 }) {
   const textOnly = useContext(TextOnly);
   const canRun = isRunnable(file);
+  const cpp = language === "c++";
+  const chooseStandard: Action[] = cpp
+    ? cppStandards
+        .filter((id) => id.startsWith("c"))
+        .map((cppStandard) => ({
+          label: cppStandard.toUpperCase(),
+          year: cppStandardYears[cppStandard],
+          do: () => c.changeSettings({ cppStandard }),
+        }))
+    : standards
+        .filter((id) => id.startsWith("c"))
+        .map((standard) => ({
+          label: standard.toUpperCase(),
+          year: standardYears[standard],
+          do: () => c.changeSettings({ standard }),
+        }));
   return (
     <header className="top">
       <BrandSignature notebook={!!file?.cells} />
@@ -52,23 +80,23 @@ export function TopBar({
             className={openMenu === label ? "picked" : ""}
             onClick={(e) => menuAt(label, items, e)}
           >
-            {label}
+            {t(menuNames[label as MenuName])}
           </button>
         ))}
       </nav>
       <button
         className="quick"
         onClick={() => c.showDialog({ type: "palette" })}
-        aria-label="Search files and commands"
+        aria-label={t("Search files and commands")}
       >
         <Search />
-        <span>Search files and commands</span>
-        <kbd>Ctrl K</kbd>
+        <span>{t("Search files and commands")}</span>
+        {keyHint("Ctrl K")}
       </button>
       <span className="fill" />
       <IconButton
-        label="Command palette"
-        textLabel="Commands"
+        label={t("Command palette")}
+        textLabel={t("Commands")}
         className="mini-search"
         onClick={() => c.showDialog({ type: "palette" })}
       >
@@ -76,15 +104,15 @@ export function TopBar({
       </IconButton>
       <div className="layout-btns">
         <IconButton
-          label="Toggle sidebar"
-          textLabel="Sidebar"
+          label={t("Toggle sidebar")}
+          textLabel={t("Sidebar")}
           onClick={c.toggleSidebar}
         >
           <PanelLeft />
         </IconButton>
         <IconButton
-          label="Toggle terminal"
-          textLabel="Terminal"
+          label={t("Toggle terminal")}
+          textLabel={t("Terminal")}
           onClick={() => c.togglePanel()}
           className={r.panel ? "mint" : ""}
         >
@@ -94,40 +122,49 @@ export function TopBar({
       <span className="separator" />
       <button
         className="std"
-        aria-label="C standard"
+        aria-label={cpp ? t("C++ standard") : t("C standard")}
         onClick={(e) =>
           menuAt(
             "standard",
             [
-              ...standards
-                .filter((id) => id.startsWith("c"))
-                .map((standard) => ({
-                  label: standard.toUpperCase(),
-                  year: standardYears[standard],
-                  disabled: !availableStandard(standard),
-                  comingSoon: !availableStandard(standard),
-                  do: () => c.changeSettings({ standard }),
-                })),
-              { label: "More compiler settings…", do: () => c.showSettings(1) },
+              ...chooseStandard,
+              {
+                label: t("More compiler settings…"),
+                do: () => c.showSettings(1),
+              },
             ],
             e,
             true,
           )
         }
       >
-        {s.standard.toUpperCase()}
+        {(cpp ? s.cppStandard : s.standard).toUpperCase()}
         <ChevronDown />
       </button>
+      <IconButton
+        label={t("Run with checks")}
+        textLabel={t("Checks")}
+        title={
+          s.runChecks
+            ? t("Checks are on: a run stops at mistakes with memory or numbers")
+            : t("Run with checks: stop at mistakes with memory or numbers")
+        }
+        className={"checks" + (s.runChecks ? " mint" : "")}
+        aria-pressed={s.runChecks}
+        onClick={() => c.changeSettings({ runChecks: !s.runChecks })}
+      >
+        <ShieldCheck />
+      </IconButton>
       <div className={"run " + (r.busy ? "stop" : "")}>
         <button
           disabled={!r.busy && !canRun}
           onClick={() => (r.busy ? c.stop() : c.run())}
           title={
             r.busy
-              ? "Stop (Shift+F8)"
+              ? t("Stop (Shift+F8)")
               : file?.cells
-                ? "Run all cells from a fresh session (F8)"
-                : "Run (F8)"
+                ? t("Run all cells from a fresh session (F8)")
+                : t("Run (F8)")
           }
         >
           {r.busy ? (
@@ -135,21 +172,21 @@ export function TopBar({
           ) : (
             <Play fill="currentColor" />
           )}
-          {r.busy ? "Stop" : file?.cells ? "Run All" : "Run"}
+          {r.busy ? t("Stop") : file?.cells ? t("Run All") : t("Run")}
         </button>
         <button
-          title="Run options"
-          aria-label="Run options"
+          title={t("Run options")}
+          aria-label={t("Run options")}
           aria-haspopup="menu"
           aria-expanded={openMenu === "run-options"}
           onClick={(e) => menuAt("run-options", menus.Run, e, true)}
         >
-          {textOnly ? "More" : <ChevronDown />}
+          {textOnly ? t("More") : <ChevronDown />}
         </button>
       </div>
       <IconButton
-        label="All commands"
-        textLabel="Menu"
+        label={t("All commands")}
+        textLabel={t("Menu")}
         className="mobile-menu"
         onClick={() => c.showDialog({ type: "palette" })}
       >

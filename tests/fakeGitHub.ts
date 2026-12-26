@@ -8,21 +8,32 @@ export class FakeGitHub {
   token = "github_pat_test";
   id = 7;
   path = "ada/clover-workspaces";
+  // GitHub's number for the owner.
+  owner = 1;
   // Whether the key may save, as opposed to only read.
   canWrite = true;
   // Whether a user who signed in lets Clover use the repository.
   installed = true;
   // Files that are not ordinary ones, such as scripts: "100755".
   modes = new Map<string, string>();
+  // What the user created from Clover, as sent.
+  created: Record<string, unknown>[] = [];
+  // Whether the user accepted Clover's permission to create repositories.
+  canCreate = true;
   isPrivate = true;
   kind: HashKind = "SHA-1";
   online = true;
   requests: string[] = [];
+  // Of the commits that Clover made.
+  messages: string[] = [];
   // Runs before a branch moves, to let another device save first.
   beforeUpdate?: () => Promise<void>;
   // Answer with this older commit, like a GitHub server that lags behind.
   stale?: string;
+  // Of the default branch, main.
   head?: string;
+  // The latest commit of every other branch.
+  branches = new Map<string, string>();
   commits = new Map<string, { tree: string; parents: string[] }>();
   trees = new Map<string, Map<string, string>>();
   blobs = new Map<string, Uint8Array>();
@@ -47,20 +58,33 @@ export class FakeGitHub {
     this.commits.set(sha, { tree, parents });
     return sha;
   }
-  #files = () => this.trees.get(this.commits.get(this.head!)!.tree)!;
+  #headOf = (branch: string) =>
+    branch === "main" ? this.head : this.branches.get(branch);
+  #move(branch: string, commit: string) {
+    if (branch === "main") this.head = commit;
+    else this.branches.set(branch, commit);
+  }
+  #files = (commit = this.head!) =>
+    this.trees.get(this.commits.get(commit)!.tree)!;
 
   // Change files as if the user did it on github.com. null deletes.
-  async edit(changes: Record<string, string | Uint8Array | null>) {
-    const files = new Map(this.head ? this.#files() : []);
+  // A new branch starts at main.
+  async edit(
+    changes: Record<string, string | Uint8Array | null>,
+    branch = "main",
+  ) {
+    const head = this.#headOf(branch) ?? this.head;
+    const files = new Map(head ? this.#files(head) : []);
     for (const [path, content] of Object.entries(changes))
       if (content === null) files.delete(path);
       else files.set(path, await this.#blob(content));
-    this.head = this.#commit(this.#tree(files), this.head ? [this.head] : []);
+    this.#move(branch, this.#commit(this.#tree(files), head ? [head] : []));
   }
-  list() {
+  list(branch = "main") {
+    const head = this.#headOf(branch);
     const decoder = new TextDecoder();
     return Object.fromEntries(
-      [...(this.head ? this.#files() : [])]
+      [...(head ? this.#files(head) : [])]
         .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([path, sha]) => [path, decoder.decode(this.blobs.get(sha)!)]),
     );
@@ -73,11 +97,15 @@ export class FakeGitHub {
     const files = "https://raw.githubusercontent.com/";
     if (url.startsWith(files)) {
       this.requests.push("GET " + decodeURIComponent(url));
-      const root = `${this.path}/${this.head}/`;
       const path = decodeURIComponent(url.slice(files.length));
+      const commit = [...this.commits.keys()].find((commit) =>
+        path.startsWith(`${this.path}/${commit}/`),
+      );
       const sha =
-        !this.isPrivate && path.startsWith(root)
-          ? this.#files().get(path.slice(root.length))
+        !this.isPrivate && commit
+          ? this.#files(commit).get(
+              path.slice(`${this.path}/${commit}/`.length),
+            )
           : undefined;
       return sha
         ? new Response(Uint8Array.from(this.blobs.get(sha)!))
@@ -96,21 +124,72 @@ export class FakeGitHub {
       return fail(404, "Not Found");
     if (!anonymous && headers.get("authorization") !== "Bearer " + this.token)
       return fail(401, "Bad credentials");
-    if (path === "/user") return Response.json({ login: "ada" });
+    if (path === "/user")
+      return Response.json({
+        login: "ada",
+        name: "Ada Lovelace",
+        avatar_url: "https://avatars.githubusercontent.com/u/1?v=4",
+      });
+    if (path === "/gitignore/templates")
+      return Response.json(["Ada", "C", "C++", "CMake", "Rust"]);
+    if (path === "/licenses")
+      return Response.json([
+        { key: "mit", name: "MIT License" },
+        { key: "unlicense", name: "The Unlicense" },
+      ]);
     const root = "/repos/" + this.path;
     const info = {
       id: this.id,
       full_name: this.path,
       private: this.isPrivate,
       default_branch: "main",
+      owner: { id: this.owner },
     };
     if (path.startsWith("/user/repos?")) return Response.json([info]);
     if (path.startsWith("/user/installations?"))
       return Response.json({
-        installations: this.installed ? [{ id: 5 }] : [],
+        installations: this.installed
+          ? [
+              { id: 5, account: { login: "ada", type: "User" } },
+              { id: 6, account: { login: "engines", type: "Organization" } },
+            ]
+          : [],
       });
     if (path.startsWith("/user/installations/5/repositories?"))
       return Response.json({ repositories: [info] });
+    if (path.startsWith("/user/installations/6/repositories?"))
+      return Response.json({ repositories: [] });
+    // The new repository takes the place of the one before.
+    const owner = path.match(/^\/orgs\/([^/]+)\/repos$/)?.[1] ?? "ada";
+    if (method === "POST" && /^\/(user|orgs\/[^/]+)\/repos$/.test(path)) {
+      if (!this.canCreate)
+        return fail(403, "Resource not accessible by integration");
+      if (`${owner}/${body.name}` === this.path)
+        return Response.json(
+          {
+            message: "Repository creation failed.",
+            errors: [{ message: "name already exists on this account" }],
+          },
+          { status: 422 },
+        );
+      this.created.push(body);
+      this.path = `${owner}/${body.name}`;
+      this.id++;
+      this.isPrivate = body.private;
+      this.head = undefined;
+      if (body.hash_algorithm)
+        this.kind = body.hash_algorithm === "sha256" ? "SHA-256" : "SHA-1";
+      const files = {
+        ...(body.auto_init && { "README.md": `# ${body.name}\n` }),
+        ...(body.gitignore_template && { ".gitignore": "*.o\n" }),
+        ...(body.license_template && { LICENSE: "Free\n" }),
+      };
+      if (Object.keys(files).length) await this.edit(files);
+      return Response.json(
+        { ...info, id: this.id, full_name: this.path, private: body.private },
+        { status: 201 },
+      );
+    }
     if (this.token.startsWith("ghu_") && !this.installed)
       return fail(404, "Not Found");
     if (path === root) return Response.json(info);
@@ -118,14 +197,32 @@ export class FakeGitHub {
     if (method !== "GET" && !this.canWrite)
       return fail(403, "Resource not accessible by personal access token");
     const route = path.slice(root.length + 1);
-    if (method === "PUT" && route === "contents/README.md") {
-      await this.edit({ "README.md": atob(body.content) });
+    if (method === "PUT" && route.startsWith("contents/")) {
+      await this.edit({ [route.slice(9)]: atob(body.content) });
       return Response.json({ commit: { sha: this.head } }, { status: 201 });
     }
-    if (!this.head && route.startsWith("branches")) return Response.json([]);
+    if (route.startsWith("branches"))
+      return Response.json(
+        this.head
+          ? ["main", ...this.branches.keys()].map((name) => ({ name }))
+          : [],
+      );
     if (!this.head) return fail(409, "Git Repository is empty.");
-    if (route === "git/ref/heads/main")
-      return Response.json({ object: { sha: this.stale ?? this.head } });
+    const branch = route.match(/^git\/refs?\/heads\/(.+)/)?.[1] ?? "";
+    if (method === "GET" && branch) {
+      const head = this.#headOf(branch);
+      return head
+        ? Response.json({ object: { sha: this.stale ?? head } })
+        : fail(404, "Not Found");
+    }
+    if (method === "POST" && route === "git/refs") {
+      const name = body.ref.replace("refs/heads/", "");
+      if (this.#headOf(name)) return fail(422, "Reference already exists");
+      if (!this.commits.has(body.sha))
+        return fail(422, "Object does not exist");
+      this.branches.set(name, body.sha);
+      return Response.json({ ref: body.ref }, { status: 201 });
+    }
     const [, kind, sha] =
       route.match(/^git\/(commits|trees|blobs)\/(\w+)/) ?? [];
     if (method === "GET" && kind === "commits")
@@ -171,18 +268,22 @@ export class FakeGitHub {
         return fail(422, "GitRPC::BadObjectState");
       return Response.json({ sha: this.#tree(files) }, { status: 201 });
     }
-    if (method === "POST" && route === "git/commits")
+    if (method === "POST" && route === "git/commits") {
+      this.messages.push(body.message);
       return Response.json(
         { sha: this.#commit(body.tree, body.parents) },
         { status: 201 },
       );
-    if (method === "PATCH" && route === "git/refs/heads/main") {
+    }
+    if (method === "PATCH" && branch) {
       const other = this.beforeUpdate;
       this.beforeUpdate = undefined;
       await other?.();
-      if (!this.commits.get(body.sha)!.parents.includes(this.head))
+      const head = this.#headOf(branch);
+      if (!head) return fail(422, "Reference does not exist");
+      if (!this.commits.get(body.sha)!.parents.includes(head))
         return fail(422, "Update is not a fast forward");
-      this.head = body.sha;
+      this.#move(branch, body.sha);
       return Response.json({ object: { sha: body.sha } });
     }
     return fail(404, "Not Found");

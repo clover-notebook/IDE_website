@@ -1,6 +1,12 @@
 import { createContext, useLayoutEffect, useMemo } from "react";
 import { resolveTheme, type ThemeSettings } from "../theme";
-import { taskColors, themes, type Palette } from "../themes";
+import {
+  changeColors,
+  taskColors,
+  themes,
+  tutorialColors,
+  type Palette,
+} from "../themes";
 import { blendColors } from "./motion";
 
 // For drawing on a canvas, which cannot use CSS variables.
@@ -20,6 +26,8 @@ export function useTheme({ theme, themeColors }: ThemeSettings) {
       Object.entries({
         ...resolved.colors,
         ...taskColors[resolved.scheme],
+        ...changeColors[resolved.scheme],
+        ...tutorialColors[resolved.scheme],
       }).map(([name, value]) => ["--" + name, value]),
     );
     blendColors(root, variables);

@@ -1,8 +1,12 @@
+import { languageNames, languageOf } from "../language";
+import { LanguageSwitch } from "./LanguageSwitch";
 import {
   Fragment,
+  memo,
   useContext,
   useLayoutEffect,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -41,15 +45,19 @@ import {
 import type { Notify } from "../notice";
 import { prefixEnd } from "../notebook";
 import { Editor, type EditorProps } from "./Editor";
+import { isReversed } from "./direction";
 import { IconButton, Modal, TextOnly } from "./common";
 import { Pictures, Sounds } from "./Media";
-import { liquidGlass } from "./liquidGlass/liquidGlass";
-import { fade, pop } from "./motion";
+import { liquidGlass, popGlass } from "./liquidGlass/liquidGlass";
+import { fade } from "./motion";
 import { NotebookMinimap } from "./NotebookMinimap";
 import { Plots } from "./Plot";
 import { Rearrange } from "./Rearrange";
 import { interfaceScale, rem } from "./scale";
 import type { Runner } from "../runtime/useRunner";
+import { rich } from "../i18n/rich";
+import { currentLanguage, msg, plural, t } from "../i18n/translate";
+import { useCurrentLanguage } from "../i18n/useLanguage";
 
 function markdown(text: string) {
   const html = marked.parse(text, { async: false });
@@ -85,25 +93,47 @@ function markdown(text: string) {
     ALLOW_DATA_ATTR: false,
   });
 }
+function Prose({ source, edit }: { source: string; edit: () => void }) {
+  // Every key press in a cell renders the notebook again.
+  const html = useMemo(
+    () => markdown(source || `_${t("Double-click to edit Markdown")}_`),
+    [source, currentLanguage()],
+  );
+  return (
+    <div
+      className="prose"
+      tabIndex={0}
+      title={t("Double-click to edit Markdown")}
+      onDoubleClick={edit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") edit();
+      }}
+      dir="auto"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
 const names: Record<Kind, string> = {
-  code: "Code",
-  markdown: "Markdown",
-  declarations: "Declarations",
+  code: msg("Code"),
+  markdown: msg("Markdown"),
+  declarations: msg("Declarations"),
 };
 const modes = {
   free: {
-    name: "Free",
+    name: msg("Free||execution mode"),
     icon: Shuffle,
-    summary: "Run any cell with the current variables.",
-    detail:
+    summary: msg("Run any cell with the current variables."),
+    detail: msg(
       "Run any cell using the variables left by your last successful run.",
+    ),
   },
   "top-to-bottom": {
-    name: "Top to bottom",
+    name: msg("Top to bottom"),
     icon: ListOrdered,
-    summary: "Run from the first cell to the one you select.",
-    detail:
-      "Start fresh and run every C cell through the selected cell. Earlier input prompts appear again.",
+    summary: msg("Run from the first cell to the one you select."),
+    detail: msg(
+      "Start fresh and run every code cell through the selected cell. Earlier input prompts appear again.",
+    ),
   },
 };
 
@@ -126,11 +156,11 @@ function ModeOptions({
     <div className="mode-options">
       {modeKeys.map((key) => {
         const { name, icon: Icon, detail, summary } = modes[key];
-        const description = compact ? summary : detail;
+        const description = t(compact ? summary : detail);
         return (
           <button
             key={key}
-            aria-label={name}
+            aria-label={t(name)}
             aria-description={description}
             aria-pressed={key === current}
             onClick={() => {
@@ -140,7 +170,7 @@ function ModeOptions({
           >
             <Icon />
             <span>
-              <strong>{name}</strong>
+              <strong>{t(name)}</strong>
               <small>{description}</small>
             </span>
             {key === current && <Check />}
@@ -153,11 +183,13 @@ function ModeOptions({
 
 export function ExecutionModeDialog({ file, close, change }: ModeProps) {
   return (
-    <Modal title="Notebook execution mode" close={close}>
+    <Modal title={t("Notebook execution mode")} close={close}>
       <ModeOptions file={file} close={close} change={change} />
       <p className="mode-note">
-        Saved with <strong>{file.name}</strong>. Changing modes resets variables
-        and keeps previous outputs. Run All always starts from the top.
+        {rich(
+          "Saved with <strong>{name}</strong>. Changing modes resets variables and keeps previous outputs. Run All always starts from the top.",
+          { name: file.name },
+        )}
       </p>
     </Modal>
   );
@@ -179,21 +211,28 @@ function ModePicker({
     <>
       <button
         className="execution-mode"
-        aria-label={`Notebook execution mode · ${mode.name}`}
+        aria-label={t("Notebook execution mode · {name}", {
+          name: t(mode.name),
+        })}
         popoverTarget="mode-picker"
-        title={`Execution mode · ${mode.name}. ${mode.detail}`}
+        title={t("Execution mode · {name}. {detail}", {
+          name: t(mode.name),
+          detail: t(mode.detail),
+        })}
         onClick={(event) => {
-          const { bottom, right } = event.currentTarget.getBoundingClientRect();
+          const { bottom, left, right } =
+            event.currentTarget.getBoundingClientRect();
+          const end = isReversed() ? left : innerWidth - right;
           const style = list.current!.style;
           style.top = `${bottom + 5}px`;
           style.maxHeight = `calc(100dvh - ${bottom + 12}px)`;
-          style.right = `clamp(6px, ${innerWidth - right}px, 100vw - ${rem(310)})`;
+          style.insetInlineEnd = `clamp(6px, ${end}px, 100vw - ${rem(310)})`;
         }}
         disabled={runner.busy}
       >
         <mode.icon />
-        <span>Mode</span>
-        {mode.name}
+        <span>{t("Mode")}</span>
+        {t(mode.name)}
         <ChevronDown />
       </button>
       <div
@@ -201,7 +240,7 @@ function ModePicker({
         id="mode-picker"
         popover="auto"
         role="group"
-        aria-label="Execution modes"
+        aria-label={t("Execution modes")}
         className="popover mode-picker"
         onKeyDown={(event) => {
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -230,7 +269,9 @@ function ModePicker({
           compact
         />
         {runner.history?.length ? (
-          <p className="mode-warning">Switching modes resets variables.</p>
+          <p className="mode-warning">
+            {t("Switching modes resets variables.")}
+          </p>
         ) : null}
         <hr />
         <button
@@ -239,14 +280,105 @@ function ModePicker({
             chooseMode();
           }}
         >
-          More about execution modes…
+          {t("More about execution modes…")}
         </button>
       </div>
     </>
   );
 }
 
-function AddCells({
+type CellActions = {
+  add: (kind: Kind, at: number) => void;
+  duplicate: (index: number) => void;
+  fold: (id: string) => void;
+  edit: (id: string, on: boolean) => void;
+  move: (from: number, to: number) => void;
+  remove: (index: number) => void;
+  openMenu: (id: string, pointer: number) => void;
+};
+
+// Every key press renders the notebook. This part has most of its elements, so
+// it renders again only when what it shows changes. Its actions stay the same
+// and always work on the present cells.
+const CellTools = memo(function CellTools({
+  id,
+  index,
+  last,
+  rendered,
+  foldable,
+  actions,
+}: {
+  id: string;
+  index: number;
+  last: boolean;
+  // Undefined for a cell with code.
+  rendered?: boolean;
+  foldable: boolean;
+  actions: CellActions;
+}) {
+  useCurrentLanguage();
+  return (
+    <div className="cell-tools">
+      {foldable && (
+        <IconButton
+          label={t("Fold code cell")}
+          textLabel={t("Fold")}
+          onClick={() => actions.fold(id)}
+        >
+          <ChevronDown />
+        </IconButton>
+      )}
+      {rendered !== undefined && (
+        <IconButton
+          label={rendered ? t("Edit Markdown") : t("Render Markdown")}
+          textLabel={rendered ? t("Edit") : t("Render")}
+          onClick={() => actions.edit(id, rendered)}
+        >
+          {rendered ? <PenLine /> : <Check />}
+        </IconButton>
+      )}
+      <IconButton
+        label={t("Move cell up")}
+        textLabel={t("Up")}
+        disabled={!index}
+        onClick={() => actions.move(index, index - 1)}
+      >
+        <ArrowUp />
+      </IconButton>
+      <IconButton
+        label={t("Move cell down")}
+        textLabel={t("Down")}
+        disabled={last}
+        onClick={() => actions.move(index, index + 1)}
+      >
+        <ArrowDown />
+      </IconButton>
+      <IconButton
+        label={t("Duplicate cell")}
+        textLabel={t("Duplicate")}
+        onClick={() => actions.duplicate(index)}
+      >
+        <Copy />
+      </IconButton>
+      <IconButton
+        label={t("Delete cell")}
+        textLabel={t("Delete")}
+        onClick={() => actions.remove(index)}
+      >
+        <Trash2 />
+      </IconButton>
+      <IconButton
+        label={t("Cell options")}
+        textLabel={t("More")}
+        onClick={(e) => actions.openMenu(id, e.clientY)}
+      >
+        <MoreHorizontal />
+      </IconButton>
+    </div>
+  );
+});
+
+const AddCells = memo(function AddCells({
   at,
   add,
   between = false,
@@ -255,22 +387,25 @@ function AddCells({
   add: (kind: Kind, at: number) => void;
   between?: boolean;
 }) {
+  useCurrentLanguage();
   return (
     <div
       className={between ? "add-between" : "add-end"}
       data-item={between ? undefined : "add-end"}
       role="group"
-      aria-label={between ? `Insert after cell ${at}` : "Append cell"}
+      aria-label={
+        between ? t("Insert after cell {at}", { at }) : t("Append cell")
+      }
     >
       <button onClick={() => add("code", at)}>
-        <Plus /> Code
+        <Plus /> {t("Code")}
       </button>
       <button onClick={() => add("markdown", at)}>
-        <Plus /> Markdown
+        <Plus /> {t("Markdown")}
       </button>
     </div>
   );
-}
+});
 
 type Props = {
   file: Doc;
@@ -303,6 +438,7 @@ export function Notebook({
   const cells = file.cells!;
   const textOnly = useContext(TextOnly);
   const ordered = file.executionMode === "top-to-bottom";
+  const language = languageOf(file);
   const end = ordered ? prefixEnd(cells, r.history ?? []) : cells.length;
   const [above, flip] = useState(false);
   const [editing, edit] = useState(""),
@@ -342,7 +478,7 @@ export function Notebook({
     source = "",
   ) {
     if (cells.length >= 200)
-      return notify("Notebook limit reached (200 cells).", "hint");
+      return notify(t("Notebook limit reached (200 cells)."), "hint");
     const c = cell(kind, source);
     change(cells.toSpliced(at, 0, c));
     select(c.id);
@@ -374,6 +510,33 @@ export function Notebook({
     if (kind === "markdown") edit(c.id);
     focusCell(c.id);
   }
+  const present: CellActions = {
+    add,
+    duplicate: (i) => add(cells[i].kind, i + 1, cells[i].source),
+    fold: (id) => toggle(id, true),
+    edit(id, on) {
+      edit(on ? id : "");
+      if (on) focusCell(id);
+    },
+    move,
+    remove,
+    openMenu(id, pointer) {
+      const scale = interfaceScale();
+      flip(pointer > innerHeight - 335 * scale && pointer > 390 * scale);
+      setMenu(id);
+    },
+  };
+  const latest = useRef(present);
+  latest.current = present;
+  const [actions] = useState<CellActions>(() => ({
+    add: (kind, at) => latest.current.add(kind, at),
+    duplicate: (i) => latest.current.duplicate(i),
+    fold: (id) => latest.current.fold(id),
+    edit: (id, on) => latest.current.edit(id, on),
+    move: (from, to) => latest.current.move(from, to),
+    remove: (i) => latest.current.remove(i),
+    openMenu: (id, pointer) => latest.current.openMenu(id, pointer),
+  }));
   useEffect(() => {
     if (!menu) return;
     const esc = (e: KeyboardEvent) => {
@@ -405,47 +568,51 @@ export function Notebook({
         <button
           className="add-cell"
           onClick={() => add("code")}
-          title="Add a C code cell"
+          title={t("Add a {language} code cell", {
+            language: languageNames[language],
+          })}
         >
           <Plus />
-          Code
+          {t("Code")}
         </button>
         <button
           className="add-cell"
           onClick={() => add("markdown")}
-          title="Add a Markdown cell"
+          title={t("Add a Markdown cell")}
         >
           <Plus />
-          Markdown
+          {t("Markdown")}
         </button>
         <button
           className="minor"
-          title="Add file-scope functions, types and globals"
+          title={t("Add file-scope functions, types and globals")}
           onClick={() => add("declarations")}
         >
           <Braces />
-          Declarations
+          {t("Declarations")}
         </button>
         <i className="separator" />
         {!ordered && (
           <button
             className="restart-session"
-            aria-label="Restart session"
-            title="Forget variables and execution history. Keep previous outputs."
+            aria-label={t("Restart session")}
+            title={t(
+              "Forget variables and execution history. Keep previous outputs.",
+            )}
             disabled={r.busy || !r.history}
             onClick={() => r.restart(file)}
           >
             <RotateCcw />
-            <span>{textOnly ? "Restart" : "Restart session"}</span>
+            <span>{textOnly ? t("Restart") : t("Restart session")}</span>
           </button>
         )}
         <button
           className="clear-output"
-          aria-label="Clear outputs"
+          aria-label={t("Clear outputs")}
           title={
             ordered
-              ? "Clear all cell outputs"
-              : "Clear all cell outputs. Keep session variables."
+              ? t("Clear all cell outputs")
+              : t("Clear all cell outputs. Keep session variables.")
           }
           disabled={r.busy}
           onClick={() =>
@@ -453,7 +620,7 @@ export function Notebook({
           }
         >
           <Eraser />
-          <span>{textOnly ? "Clear" : "Clear outputs"}</span>
+          <span>{textOnly ? t("Clear") : t("Clear outputs")}</span>
         </button>
         <span className="fill" />
         {removed && (
@@ -463,12 +630,17 @@ export function Notebook({
               remember(undefined);
             }}
           >
-            Undo delete
+            {t("Undo delete")}
           </button>
         )}
         <span className="nb-meta">
-          {count} code cell{count === 1 ? "" : "s"}
+          {plural(count, "{count} code cell", "{count} code cells")}
         </span>
+        <LanguageSwitch
+          value={language}
+          disabled={r.busy}
+          change={(next) => r.restart(file, undefined, next)}
+        />
         <ModePicker file={file} runner={r} chooseMode={chooseMode} />
       </div>
       <div className="notebook-scroll">
@@ -512,8 +684,16 @@ export function Notebook({
                   {rendered && childCount > 0 && (
                     <IconButton
                       className="chapter-toggle"
-                      label={`${collapsed ? "Expand" : "Collapse"} chapter at cell ${i + 1}`}
-                      textLabel={collapsed ? "Open" : "Fold"}
+                      label={
+                        collapsed
+                          ? t("Expand chapter at cell {number}", {
+                              number: i + 1,
+                            })
+                          : t("Collapse chapter at cell {number}", {
+                              number: i + 1,
+                            })
+                      }
+                      textLabel={collapsed ? t("Open") : t("Fold")}
                       aria-expanded={!collapsed}
                       onClick={() => toggle(c.id)}
                     >
@@ -523,12 +703,24 @@ export function Notebook({
                   {!md && (
                     <>
                       <IconButton
-                        label={`Run ${ordered ? "through " : ""}cell ${i + 1} (Ctrl+Enter)`}
-                        textLabel={running ? "Busy" : "Run"}
+                        label={
+                          ordered
+                            ? t("Run through cell {number} (Ctrl+Enter)", {
+                                number: i + 1,
+                              })
+                            : t("Run cell {number} (Ctrl+Enter)", {
+                                number: i + 1,
+                              })
+                        }
+                        textLabel={running ? t("Busy") : t("Run")}
                         title={
                           ordered
-                            ? "Run from the top through this cell (Ctrl+Enter)"
-                            : "Run this cell in the current session (Ctrl+Enter)"
+                            ? t(
+                                "Run from the top through this cell (Ctrl+Enter)",
+                              )
+                            : t(
+                                "Run this cell in the current session (Ctrl+Enter)",
+                              )
                         }
                         className="play-cell"
                         disabled={r.busy}
@@ -544,8 +736,10 @@ export function Notebook({
                         className="execution"
                         title={
                           number
-                            ? `Last successful execution: ${number}`
-                            : "Not run in this session"
+                            ? t("Last successful execution: {number}", {
+                                number,
+                              })
+                            : t("Not run in this session")
                         }
                       >
                         [{running ? "*" : (number ?? " ")}]
@@ -554,86 +748,27 @@ export function Notebook({
                   )}
                 </div>
                 <div className={"block " + (rendered ? "rendered" : "")}>
-                  <div className="cell-tools">
-                    {!md && !inputFolded && c.source.includes("\n") && (
-                      <IconButton
-                        label="Fold code cell"
-                        textLabel="Fold"
-                        onClick={() => toggle(c.id, true)}
-                      >
-                        <ChevronDown />
-                      </IconButton>
-                    )}
-                    {md && (
-                      <IconButton
-                        label={rendered ? "Edit Markdown" : "Render Markdown"}
-                        textLabel={rendered ? "Edit" : "Render"}
-                        onClick={() => {
-                          edit(rendered ? c.id : "");
-                          if (rendered) focusCell(c.id);
-                        }}
-                      >
-                        {rendered ? <PenLine /> : <Check />}
-                      </IconButton>
-                    )}
-                    <IconButton
-                      label="Move cell up"
-                      textLabel="Up"
-                      disabled={!i}
-                      onClick={() => move(i, i - 1)}
-                    >
-                      <ArrowUp />
-                    </IconButton>
-                    <IconButton
-                      label="Move cell down"
-                      textLabel="Down"
-                      disabled={i === cells.length - 1}
-                      onClick={() => move(i, i + 1)}
-                    >
-                      <ArrowDown />
-                    </IconButton>
-                    <IconButton
-                      label="Duplicate cell"
-                      textLabel="Duplicate"
-                      onClick={() => add(c.kind, i + 1, c.source)}
-                    >
-                      <Copy />
-                    </IconButton>
-                    <IconButton
-                      label="Delete cell"
-                      textLabel="Delete"
-                      onClick={() => remove(i)}
-                    >
-                      <Trash2 />
-                    </IconButton>
-                    <IconButton
-                      label="Cell options"
-                      textLabel="More"
-                      onClick={(e) => {
-                        const scale = interfaceScale();
-                        flip(
-                          e.clientY > innerHeight - 335 * scale &&
-                            e.clientY > 390 * scale,
-                        );
-                        setMenu(c.id);
-                      }}
-                    >
-                      <MoreHorizontal />
-                    </IconButton>
-                  </div>
+                  <CellTools
+                    id={c.id}
+                    index={i}
+                    last={i === cells.length - 1}
+                    rendered={md ? rendered : undefined}
+                    foldable={!md && !inputFolded && c.source.includes("\n")}
+                    actions={actions}
+                  />
                   {menu === c.id && (
                     <>
                       <div className="curtain" onClick={() => setMenu("")} />
                       <div
                         className="popover cell-menu"
-                        ref={pop}
+                        ref={popGlass}
                         style={
                           above
                             ? { top: "auto", bottom: "calc(100% - 8px)" }
                             : undefined
                         }
                       >
-                        <small>Cell type</small>
+                        <small>{t("Cell type")}</small>
                         {(["code", "declarations", "markdown"] as Kind[]).map(
                           (k) => (
                             <button
@@ -648,7 +783,7 @@ export function Notebook({
                               ) : (
                                 <Text />
                               )}
-                              {names[k]}
+                              {t(names[k])}
                             </button>
                           ),
                         )}
@@ -656,15 +791,15 @@ export function Notebook({
                         {!md && (
                           <button onClick={() => toggle(c.id, true)}>
                             {inputFolded
-                              ? "Expand code cell"
-                              : "Fold code cell"}
+                              ? t("Expand code cell")
+                              : t("Fold code cell")}
                           </button>
                         )}
                         <button onClick={() => add("code", i)}>
-                          Insert code above
+                          {t("Insert code above")}
                         </button>
                         <button onClick={() => add("code", i + 1)}>
-                          Insert code below
+                          {t("Insert code below")}
                         </button>
                         {md && (
                           <button
@@ -674,50 +809,39 @@ export function Notebook({
                               if (rendered) focusCell(c.id);
                             }}
                           >
-                            {rendered ? "Edit Markdown" : "Render Markdown"}
+                            {rendered
+                              ? t("Edit Markdown")
+                              : t("Render Markdown")}
                           </button>
                         )}
                         <button onClick={() => add(c.kind, i + 1, c.source)}>
-                          Duplicate
+                          {t("Duplicate")}
                         </button>
-                        <button onClick={() => remove(i)}>Delete</button>
+                        <button onClick={() => remove(i)}>{t("Delete")}</button>
                         <button
                           onClick={() => {
                             change(cells.with(i, { ...c, output: undefined }));
                             setMenu("");
                           }}
                         >
-                          Clear output
+                          {t("Clear output")}
                         </button>
                       </div>
                     </>
                   )}
                   {rendered ? (
-                    <div
-                      className="prose"
-                      tabIndex={0}
-                      title="Double-click to edit Markdown"
-                      onDoubleClick={() => {
+                    <Prose
+                      source={c.source}
+                      edit={() => {
                         edit(c.id);
                         focusCell(c.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          edit(c.id);
-                          focusCell(c.id);
-                        }
-                      }}
-                      dangerouslySetInnerHTML={{
-                        __html: markdown(
-                          c.source || "_Double-click to edit Markdown_",
-                        ),
                       }}
                     />
                   ) : (
                     <>
                       {c.kind === "declarations" && (
                         <span className="scope-label">
-                          Declarations · file scope
+                          {t("Declarations · file scope")}
                         </span>
                       )}
                       {inputFolded && (
@@ -725,8 +849,12 @@ export function Notebook({
                           className="input-summary"
                           onClick={() => toggle(c.id, true)}
                         >
-                          <ChevronRight /> {names[c.kind]} ·{" "}
-                          {c.source.split("\n").length} lines
+                          <ChevronRight /> {t(names[c.kind])} ·{" "}
+                          {plural(
+                            c.source.split("\n").length,
+                            "{count} line",
+                            "{count} lines",
+                          )}
                         </button>
                       )}
                       <Editor
@@ -750,7 +878,11 @@ export function Notebook({
                       className="chapter-summary"
                       onClick={() => toggle(c.id)}
                     >
-                      {childCount} hidden cell{childCount === 1 ? "" : "s"}
+                      {plural(
+                        childCount,
+                        "{count} hidden cell",
+                        "{count} hidden cells",
+                      )}
                     </button>
                   )}
                   {canShow && (
@@ -760,8 +892,8 @@ export function Notebook({
                     >
                       <IconButton
                         className="collapse-output"
-                        label={folded ? "Show output" : "Hide output"}
-                        textLabel={folded ? "Show" : "Hide"}
+                        label={folded ? t("Show output") : t("Hide output")}
+                        textLabel={folded ? t("Show") : t("Hide")}
                         onClick={() =>
                           hide(
                             folded
@@ -776,24 +908,29 @@ export function Notebook({
                         <div className="saved-output">
                           <span>
                             {!r.history?.length
-                              ? "Saved output · session empty"
-                              : "Saved output · not run in this session"}
+                              ? t("Saved output · session empty")
+                              : t("Saved output · not run in this session")}
                           </span>
                           <button
                             className="link"
-                            aria-label={`Run from the top through cell ${i + 1}`}
-                            title="Start fresh and run all code through this cell. Earlier input prompts will appear again."
+                            aria-label={t(
+                              "Run from the top through cell {number}",
+                              { number: i + 1 },
+                            )}
+                            title={t(
+                              "Start fresh and run all code through this cell. Earlier input prompts will appear again.",
+                            )}
                             disabled={r.busy}
                             onClick={() => r.runThrough(file, i)}
                           >
                             <Play />
-                            Run through this cell
+                            {t("Run through this cell")}
                           </button>
                         </div>
                       )}
                       {out.stale && (
                         <span className="stale-label">
-                          Previous output · run to refresh
+                          {t("Previous output · run to refresh")}
                         </span>
                       )}
                       {folded ? (
@@ -803,7 +940,7 @@ export function Notebook({
                             hide(hidden.filter((id) => id !== c.id))
                           }
                         >
-                          Output hidden
+                          {t("Output hidden")}
                         </button>
                       ) : (
                         <>
@@ -811,7 +948,9 @@ export function Notebook({
                             <pre
                               className={out.error ? "error" : ""}
                               role="region"
-                              aria-label={`Cell ${i + 1} output`}
+                              aria-label={t("Cell {number} output", {
+                                number: i + 1,
+                              })}
                               tabIndex={0}
                             >
                               {out.text}
@@ -831,12 +970,14 @@ export function Notebook({
             );
             return (
               <Fragment key={c.id}>
-                {i > 0 && !covered && <AddCells at={i} add={add} between />}
+                {i > 0 && !covered && (
+                  <AddCells at={i} add={actions.add} between />
+                )}
                 {section}
               </Fragment>
             );
           })}
-          <AddCells at={cells.length} add={add} />
+          <AddCells at={cells.length} add={actions.add} />
         </Rearrange>
         {minimap && <NotebookMinimap />}
       </div>

@@ -4,6 +4,8 @@ import {
   BookOpen,
   Blocks,
   Camera,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ClipboardCopy,
   ClipboardPaste,
   Cloud,
@@ -13,14 +15,20 @@ import {
   EyeOff,
   FilePlus2,
   ExternalLink,
+  FolderCog,
   FolderGit2,
   FolderInput,
   FolderOpen,
   FolderPlus,
   Folders,
+  Globe,
+  Link,
+  ListChecks,
+  LogOut,
   Maximize,
   Minimize,
   Pencil,
+  Printer,
   SlidersHorizontal,
   SquareTerminal,
   Trash2,
@@ -35,8 +43,13 @@ import { chooseTheme } from "../theme";
 import { download } from "../ui/common";
 import { MinimapControls } from "../ui/MinimapControls";
 import { basename, dirname } from "../paths";
-import { isRunnable } from "../workspace";
+import type { Account } from "../sync/github";
+import { isPrintable } from "../print/sections";
+import { isMarkdown, isRunnable } from "../workspace";
+import { ConnectedAs } from "./GitHubAccount";
+import { website } from "./links";
 import type { Action, Commands, Entry, Menus } from "./types";
+import { plural, t } from "../i18n/translate";
 
 // The menu bar. The command palette offers these actions and paletteActions.
 // View holds only display options that have no button or Settings row.
@@ -67,23 +80,23 @@ export function applicationMenus(
   return {
     File: [
       {
-        label: "New file",
+        label: t("New file"),
         do: () => c.create(),
         key: "Ctrl Alt N",
         icon: <FilePlus2 />,
       },
       {
-        label: "New notebook",
+        label: t("New notebook"),
         do: () => c.create("New notebook"),
         icon: <BookOpen />,
       },
       {
-        label: "New folder",
+        label: t("New folder"),
         do: () => c.create("New folder"),
         icon: <FolderPlus />,
       },
       {
-        label: "New workspace…",
+        label: t("New workspace…"),
         do: () => c.create("New workspace"),
         disabled: r.busy,
         icon: <Folders />,
@@ -91,134 +104,148 @@ export function applicationMenus(
       ...(hasOthers
         ? [
             {
-              label: "Switch workspace",
+              label: t("Switch workspace"),
               do: () => c.showDialog({ type: "workspaces" }),
               disabled: r.busy,
             },
           ]
         : []),
       {
-        label: "Open files…",
+        label: t("Open files…"),
         do: c.pickFiles,
         key: "Ctrl O",
         icon: <FolderOpen />,
       },
       {
-        label: "Download file",
+        label: t("Download file"),
         do: () => c.exportFile(),
         key: "Ctrl Shift S",
         disabled: !file,
         icon: <Download />,
       },
+      {
+        ...printAction(c, file ? [file] : w.files),
+        key: "Ctrl P",
+      },
+      ...(file && isMarkdown(file) ? [webPageAction(c, file)] : []),
       ...(file?.cells
         ? [
             {
-              label: "Download without outputs",
+              label: t("Download without outputs"),
               do: () => download(basename(file.name), serialize(file, false)),
             },
           ]
         : []),
       {
-        label: "Export workspace ZIP",
+        label: t("Export workspace ZIP"),
         do: c.exportWorkspace,
         disabled: !w.files.length && !w.folders?.length,
       },
       {
-        label: "Open GitHub repository…",
+        label: t("Saved work and storage…"),
+        do: () => c.showDialog({ type: "storage" }),
+      },
+      {
+        label: t("Open GitHub repository…"),
         icon: <FolderGit2 />,
         do: c.showRepositories,
       },
       {
-        label: "Sync with GitHub…",
+        label: t("Sync with GitHub…"),
         icon: <Cloud />,
         do: () => c.showDialog({ type: "sync" }),
       },
       {
-        label: "Save snapshot",
+        label: t("Save snapshot"),
         do: () => file && c.snapshot([file]),
         disabled: !file,
       },
       {
-        label: "Rename file",
+        label: t("Rename file"),
         do: () => c.create("Rename file", file),
         disabled: !file,
       },
       {
-        label: "Close tab",
+        label: t("Close tab"),
         do: () => file && c.closeTabs([file]),
         disabled: !file,
       },
     ],
     Edit: [
-      { label: "Undo", do: c.editAction(undo), key: "Ctrl Z" },
-      { label: "Redo", do: c.editAction(redo), key: "Ctrl Y" },
+      { label: t("Undo"), do: c.editAction(undo), key: "Ctrl Z" },
+      { label: t("Redo"), do: c.editAction(redo), key: "Ctrl Y" },
       {
-        label: "Find and replace",
+        label: t("Find and replace"),
         do: c.editAction(c.searchEditor),
         key: "Ctrl F",
       },
       {
-        label: "Rename symbol",
+        label: t("Rename symbol"),
         do: c.renameSymbol,
         key: "F2",
         disabled: !file || r.busy,
       },
       {
-        label: "Go to definition",
+        label: t("Go to definition"),
         key: "F12",
         do: () => c.goToDefinition(),
         disabled: !file,
       },
       {
-        label: "Find references",
+        label: t("Find references"),
         key: "Shift F12",
         do: () => c.findReferences(),
         disabled: !file,
       },
       {
-        label: "Code map",
+        label: t("Code map"),
         do: () => c.codeMap(),
         disabled: !canMap(file),
         icon: <Waypoints />,
       },
       {
-        label: "Visual editor",
+        label: t("Visual editor"),
         do: () => c.codeMap(undefined, undefined, true),
         disabled: !canMap(file),
         icon: <Blocks />,
       },
-      { label: "Go to line", do: c.editAction(gotoLine), key: "Ctrl G" },
+      { label: t("Go to line"), do: c.editAction(gotoLine), key: "Ctrl G" },
       {
-        label: "Toggle comment",
+        label: t("Toggle comment"),
         do: c.editAction(toggleComment),
         key: "Ctrl /",
       },
-      { label: "Format C", do: c.format, key: "Alt Shift F", disabled: !file },
-      { label: "Settings", do: () => c.showSettings(), key: "Ctrl ," },
+      {
+        label: t("Format code"),
+        do: c.format,
+        key: "Alt Shift F",
+        disabled: !file,
+      },
+      { label: t("Settings"), do: () => c.showSettings(), key: "Ctrl ," },
     ],
     View: [
       {
-        label: "Compact view",
+        label: t("Compact view"),
         checked: compact,
         keepOpen: true,
         do: () =>
           c.changeSettings({ density: compact ? "default" : "compact" }),
       },
       {
-        label: "Hide icons",
+        label: t("Hide icons"),
         checked: textOnly,
         keepOpen: true,
         do: () => c.changeSettings({ density: textOnly ? "compact" : "text" }),
       },
       {
-        label: "Minimap",
+        label: t("Minimap"),
         checked: s.minimap,
         keepOpen: true,
         do: () => c.changeSettings({ minimap: !s.minimap }),
       },
-      { label: "Zoom", zoomRow: true, do: () => {} },
+      { label: t("Zoom"), zoomRow: true, do: () => {} },
       {
-        label: focused ? "Exit focus view" : "Focus view",
+        label: focused ? t("Exit focus view") : t("Focus view"),
         icon: focused ? <Minimize /> : <Maximize />,
         do: c.toggleFocus,
         disabled: !hasCode || r.busy,
@@ -226,7 +253,7 @@ export function applicationMenus(
     ],
     Run: [
       {
-        label: file?.cells ? "Run all cells" : "Run program",
+        label: file?.cells ? t("Run all cells") : t("Run program"),
         key: "F8",
         do: c.run,
         disabled: r.busy || !canRun,
@@ -234,13 +261,15 @@ export function applicationMenus(
       ...(file?.cells
         ? [
             {
-              label: ordered ? "Run through current cell" : "Run current cell",
+              label: ordered
+                ? t("Run through current cell")
+                : t("Run current cell"),
               key: "Ctrl Enter",
               do: c.runCurrent,
               disabled: r.busy,
             },
             {
-              label: "Notebook execution mode…",
+              label: t("Notebook execution mode…"),
               do: () => c.showDialog({ type: "execution" }),
               disabled: r.busy,
             },
@@ -248,7 +277,7 @@ export function applicationMenus(
               ? []
               : [
                   {
-                    label: "Restart session",
+                    label: t("Restart session"),
                     do: () => r.restart(file),
                     disabled: r.busy || !r.history,
                   },
@@ -256,46 +285,75 @@ export function applicationMenus(
           ]
         : []),
       {
-        label: file?.cells ? "Visualize all cells" : "Visualize execution",
+        label: t("Run with checks"),
+        checked: s.runChecks,
+        keepOpen: true,
+        do: () => c.changeSettings({ runChecks: !s.runChecks }),
+      },
+      {
+        label: file?.cells
+          ? t("Visualize all cells")
+          : t("Visualize execution"),
         icon: <Workflow />,
         do: () => file && r.run(file, undefined, "visualize"),
         disabled: r.busy || !canRun,
       },
       {
-        label: "Run with coverage",
+        label: t("Run with coverage"),
         do: () => file && r.run(file, undefined, "coverage"),
         disabled: r.busy || !canRun,
       },
       {
-        label: "Profile execution",
+        label: t("Profile execution"),
         do: () => file && r.run(file, undefined, "profile"),
         disabled: r.busy || !canRun,
       },
       {
-        label: "Build only",
+        label: t("Build only"),
         do: () => file && r.run(file, undefined, "check"),
         disabled: r.busy || !canRun,
       },
       {
-        label: "Export WebAssembly",
+        label: t("Export WebAssembly"),
         do: () => file && r.run(file, undefined, "wasm"),
         disabled: r.busy || !canRun,
       },
-      { label: "Stop", key: "Shift F8", do: c.stop, disabled: !r.busy },
+      { label: t("Stop"), key: "Shift F8", do: c.stop, disabled: !r.busy },
       {
-        label: "Compiler settings",
+        label: t("Compiler settings"),
         do: () => c.showSettings(1),
         icon: <SlidersHorizontal />,
       },
       {
-        label: "Terminal settings",
+        label: t("Project settings…"),
+        do: () => c.showDialog({ type: "project" }),
+        icon: <FolderCog />,
+      },
+      {
+        label: t("Terminal settings"),
         do: () => c.showSettings(2),
         icon: <SquareTerminal />,
       },
     ],
     Help: [
-      { label: "Shortcuts", do: () => c.showDialog({ type: "keys" }) },
-      { label: "About CLOVER", do: () => c.showDialog({ type: "about" }) },
+      { label: t("Guided tour"), do: c.startTour },
+      {
+        label: t("Source file tutorial"),
+        do: () => c.openTutorial("program"),
+      },
+      {
+        label: t("Notebook tutorial"),
+        do: () => c.openTutorial("notebook"),
+      },
+      { label: t("Shortcuts"), do: () => c.showDialog({ type: "keys" }) },
+      {
+        label: t("Clover Notebook website"),
+        do: () => window.open(website, "_blank", "noopener"),
+      },
+      {
+        label: t("About Clover Notebook"),
+        do: () => c.showDialog({ type: "about" }),
+      },
     ],
   };
 }
@@ -305,35 +363,34 @@ export function applicationMenus(
 // replace the menu's zoom row, since the palette runs one command at a time.
 export function paletteActions(c: Commands, s: Settings): Action[] {
   return [
-    { label: "Zoom in", key: "Alt Shift =", do: () => c.zoom("in") },
-    { label: "Zoom out", key: "Alt Shift −", do: () => c.zoom("out") },
-    { label: "Reset zoom", key: "Alt Shift 0", do: () => c.zoom("reset") },
-    { label: "Toggle sidebar", key: "Ctrl B", do: c.toggleSidebar },
-    { label: "Toggle terminal", key: "Ctrl `", do: () => c.togglePanel() },
+    { label: t("Zoom in"), key: "Alt Shift =", do: () => c.zoom("in") },
+    { label: t("Zoom out"), key: "Alt Shift −", do: () => c.zoom("out") },
+    { label: t("Reset zoom"), key: "Alt Shift 0", do: () => c.zoom("reset") },
+    { label: t("Toggle sidebar"), key: "Ctrl B", do: c.toggleSidebar },
+    { label: t("Toggle terminal"), key: "Ctrl `", do: () => c.togglePanel() },
     ...(c.detachTerminal
-      ? [{ label: "Open terminal in new window", do: c.detachTerminal }]
+      ? [{ label: t("Open terminal in new window"), do: c.detachTerminal }]
       : []),
     ...(c.pinTerminal
-      ? [{ label: "Keep terminal window on top", do: c.pinTerminal }]
+      ? [{ label: t("Keep terminal window on top"), do: c.pinTerminal }]
       : []),
     {
-      label: "Search workspace",
+      label: t("Search workspace"),
       key: "Ctrl Shift F",
       do: c.searchWorkspace,
     },
     { label: "GitHub", do: c.showRepositories },
-    { label: "Commit", do: () => c.showSide("Commit") },
-    { label: "Variables", do: () => c.showSide("Variables") },
-    { label: "TODO Explorer", do: () => c.showSide("TODO Explorer") },
-    { label: "Libraries", do: () => c.showSide("Libraries") },
-    { label: "History", do: () => c.showSide("History") },
-    { label: "Extensions", do: () => c.showSide("Extensions") },
+    { label: t("Commit"), do: () => c.showSide("Commit") },
+    { label: t("Variables"), do: () => c.showSide("Variables") },
+    { label: t("TODO Explorer"), do: () => c.showSide("TODO Explorer") },
+    { label: t("Libraries"), do: () => c.showSide("Libraries") },
+    { label: t("History"), do: () => c.showSide("History") },
     {
-      label: "Toggle theme",
+      label: t("Toggle theme"),
       do: () => c.changeSettings(chooseTheme(s, s.otherTheme)),
     },
     {
-      label: "Toggle word wrap",
+      label: t("Toggle word wrap"),
       do: () => c.changeSettings({ wrap: !s.wrap }),
     },
   ];
@@ -343,7 +400,7 @@ export function paletteActions(c: Commands, s: Settings): Action[] {
 export function minimapActions(c: Commands, s: Settings): Action[] {
   return [
     {
-      label: "Minimap look",
+      label: t("Minimap look"),
       do: () => {},
       content: (
         <MinimapControls
@@ -353,7 +410,7 @@ export function minimapActions(c: Commands, s: Settings): Action[] {
       ),
     },
     {
-      label: "Hide minimap",
+      label: t("Hide minimap"),
       icon: <EyeOff />,
       do: () => c.changeSettings({ minimap: false }),
     },
@@ -364,16 +421,18 @@ type ExplorerState = {
   canPaste: boolean;
   // Moving only makes sense once there is a folder.
   hasFolders: boolean;
+  canCollapse: boolean;
+  canExpand: boolean;
 };
 
 const newItems = (c: Commands, folder: string): Action[] => [
   {
-    label: "New file",
+    label: t("New file"),
     icon: <FilePlus2 />,
     do: () => c.create("New file", undefined, folder),
   },
   {
-    label: "New folder",
+    label: t("New folder"),
     icon: <FolderPlus />,
     do: () => c.create("New folder", undefined, folder),
   },
@@ -383,18 +442,37 @@ const pasteInto = (
   canPaste: boolean,
   folder?: string,
 ): Action => ({
-  label: "Paste",
+  label: t("Paste"),
   icon: <ClipboardPaste />,
   do: () => c.pasteFiles(folder),
   disabled: !canPaste,
 });
+// For the whole Explorer, also in the menu of one folder: a big project can
+// leave no empty space to right-click.
+const allFolderItems = (c: Commands, state: ExplorerState): Action[] =>
+  state.hasFolders
+    ? [
+        {
+          label: t("Collapse all folders"),
+          icon: <ChevronsDownUp />,
+          do: () => c.setAllFolders(false),
+          disabled: !state.canCollapse,
+        },
+        {
+          label: t("Expand all folders"),
+          icon: <ChevronsUpDown />,
+          do: () => c.setAllFolders(true),
+          disabled: !state.canExpand,
+        },
+      ]
+    : [];
 const move = (c: Commands, entry: Entry): Action => ({
-  label: "Move to…",
+  label: t("Move to…"),
   icon: <FolderInput />,
   do: () => c.showDialog({ type: "move", entry }),
 });
 const copyPath = (c: Commands, path: string): Action => ({
-  label: "Copy path",
+  label: t("Copy path"),
   icon: <ClipboardCopy />,
   do: () => c.copyPath(path),
 });
@@ -403,20 +481,21 @@ const copyPath = (c: Commands, path: string): Action => ({
 export function workspaceActions(
   c: Commands,
   w: Workspace,
-  { canPaste }: ExplorerState,
+  state: ExplorerState,
 ): Action[] {
   return [
     ...newItems(c, ""),
-    pasteInto(c, canPaste, ""),
-    { label: "Open files…", icon: <FolderOpen />, do: c.pickFiles },
+    pasteInto(c, state.canPaste, ""),
+    { label: t("Open files…"), icon: <FolderOpen />, do: c.pickFiles },
+    ...allFolderItems(c, state),
     {
-      label: "Download workspace ZIP",
+      label: t("Download workspace ZIP"),
       icon: <Download />,
       do: c.exportWorkspace,
       disabled: !w.files.length && !w.folders?.length,
     },
     {
-      label: "Rename workspace",
+      label: t("Rename workspace"),
       icon: <Pencil />,
       do: () => c.create("Rename workspace"),
     },
@@ -426,36 +505,125 @@ export function workspaceActions(
 export function folderActions(
   c: Commands,
   folder: string,
-  { canPaste }: ExplorerState,
+  state: ExplorerState,
 ): Action[] {
   return [
     ...newItems(c, folder),
     {
-      label: "Rename",
+      label: t("Rename"),
       icon: <Pencil />,
       do: () => c.renameFolder(folder),
     },
-    { label: "Copy", icon: <Copy />, do: () => c.copyFolder(folder) },
-    pasteInto(c, canPaste, folder),
+    { label: t("Copy"), icon: <Copy />, do: () => c.copyFolder(folder) },
+    pasteInto(c, state.canPaste, folder),
     {
-      label: "Duplicate",
+      label: t("Duplicate"),
       icon: <CopyPlus />,
       do: () => c.duplicateFolder(folder),
     },
     move(c, { folder }),
     copyPath(c, folder),
+    ...allFolderItems(c, state),
     {
-      label: "Download ZIP",
+      label: t("Download ZIP"),
       icon: <Download />,
       do: () => c.downloadFolder(folder),
     },
     {
-      label: "Delete",
+      label: t("Print or export…"),
+      icon: <Printer />,
+      do: () => c.printFolder(folder),
+    },
+    {
+      label: t("Delete"),
       icon: <Trash2 />,
       do: () => c.requestDeleteFolder(folder),
     },
   ];
 }
+
+// One Markdown file prints at once, looking like its preview. Everything else
+// opens the print window.
+const printAction = (c: Commands, files: Doc[]): Action => {
+  const [file] = files;
+  const markdown = files.length === 1 && isMarkdown(file);
+  const { length } = files.filter(isPrintable);
+  return {
+    label: markdown
+      ? t("Print or save as PDF…")
+      : length > 1
+        ? plural(
+            length,
+            "Print or export {count} file…",
+            "Print or export {count} files…",
+          )
+        : t("Print or export…"),
+    icon: <Printer />,
+    do: () => c.print(files),
+    disabled: markdown ? !file.source.trim() : !length,
+  };
+};
+const webPageAction = (c: Commands, file: Doc): Action => ({
+  label: t("Download as web page"),
+  icon: <Globe />,
+  do: () => c.downloadWebPage(file),
+  disabled: !file.source.trim(),
+});
+
+// The button above a Markdown file.
+export const exportActions = (c: Commands, file: Doc): Action[] => [
+  printAction(c, [file]),
+  {
+    label: t("Download Markdown"),
+    icon: <Download />,
+    do: () => c.downloadFiles([file]),
+  },
+  webPageAction(c, file),
+];
+
+// The menu of the GitHub account.
+export const accountActions = (
+  c: Commands,
+  account: Account,
+  // The panel already lists the repositories.
+  from: "bar" | "panel",
+  // Absent when a key connects Clover instead of a sign-in.
+  signIn?: { chooseRepositories: () => void; signOut: () => void },
+): Action[] => [
+  {
+    label: t("Account"),
+    do: () => {},
+    content: <ConnectedAs account={account} />,
+  },
+  ...(from === "bar"
+    ? [
+        {
+          label: t("Your repositories"),
+          icon: <FolderGit2 />,
+          do: c.showRepositories,
+        },
+      ]
+    : []),
+  {
+    label: t("View profile on GitHub"),
+    icon: <ExternalLink />,
+    do: () =>
+      window.open("https://github.com/" + account.login, "_blank", "noopener"),
+  },
+  ...(signIn
+    ? [
+        {
+          label: t("Choose repositories"),
+          icon: <ListChecks />,
+          do: signIn.chooseRepositories,
+        },
+        { label: t("Sign out"), icon: <LogOut />, do: signIn.signOut },
+      ]
+    : []),
+];
+
+const copyLink = (copy?: () => void): Action[] =>
+  copy ? [{ label: t("Copy link"), icon: <Link />, do: copy }] : [];
 
 // The menu of a repository that is in Clover.
 export function repositoryActions(
@@ -476,19 +644,19 @@ export function repositoryActions(
 ): Action[] {
   return [
     {
-      label: "Open",
+      label: t("Open"),
       icon: <FolderOpen />,
       do: show,
       disabled: blocked && !current,
     },
     {
-      label: "Open a new copy",
+      label: t("Open a new copy"),
       icon: <CopyPlus />,
       do: openCopy,
       disabled: blocked,
     },
     {
-      label: "View on GitHub",
+      label: t("View on GitHub"),
       icon: <ExternalLink />,
       do: () =>
         window.open(
@@ -497,8 +665,9 @@ export function repositoryActions(
           "noopener",
         ),
     },
+    ...copyLink(c.copyLink(w)),
     {
-      label: "Remove from Clover…",
+      label: t("Remove from Clover…"),
       icon: <Trash2 />,
       do: () => c.showDialog({ type: "remove-repository", workspace: w }),
       disabled: blocked && current,
@@ -519,12 +688,12 @@ export function fileActions(
   const items: Action[] = [
     explorer
       ? {
-          label: many ? "Open selected" : "Open",
+          label: many ? t("Open selected") : t("Open"),
           icon: <FolderOpen />,
           do: () => c.open({ doc: f }, files),
         }
       : {
-          label: many ? "Close selected tabs" : "Close tab",
+          label: many ? t("Close selected tabs") : t("Close tab"),
           icon: <X />,
           do: () => c.closeTabs(files),
         },
@@ -532,40 +701,42 @@ export function fileActions(
   if (explorer && !many) items.push(...newItems(c, dirname(f.name)));
   if (!many)
     items.push({
-      label: "Rename",
+      label: t("Rename"),
       icon: <Pencil />,
       do: () => c.create("Rename file", f),
     });
   if (explorer)
     items.push(
       {
-        label: many ? "Copy selected" : "Copy",
+        label: many ? t("Copy selected") : t("Copy"),
         icon: <Copy />,
         do: () => c.copyFiles(files),
       },
       pasteInto(c, explorer.canPaste, many ? undefined : dirname(f.name)),
     );
   items.push({
-    label: "Duplicate",
+    label: t("Duplicate"),
     icon: <CopyPlus />,
     do: () => c.duplicate(files),
   });
   if (explorer?.hasFolders) items.push(move(c, { files }));
   if (explorer && !many) items.push(copyPath(c, f.name));
+  if (!many) items.push(...copyLink(c.copyLink(undefined, f)));
   return [
     ...items,
     {
-      label: many ? "Download ZIP" : "Download",
+      label: many ? t("Download ZIP") : t("Download"),
       icon: <Download />,
       do: () => c.downloadFiles(files),
     },
+    ...(files.some(isPrintable) ? [printAction(c, files)] : []),
     {
-      label: many ? "Save snapshots" : "Save snapshot",
+      label: many ? t("Save snapshots") : t("Save snapshot"),
       icon: <Camera />,
       do: () => c.snapshot(files),
     },
     {
-      label: many ? "Delete selected" : "Delete",
+      label: many ? t("Delete selected") : t("Delete"),
       icon: <Trash2 />,
       do: () => c.requestDelete(files),
     },

@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Location } from "./Sidebar";
 import type { RenamePlan, Target } from "../editor/symbols";
 import type { Doc } from "../model";
 import { Modal } from "./common";
+import { rich } from "../i18n/rich";
+import { plural, t } from "../i18n/translate";
 
 export function RenameSymbol({
   plan,
@@ -16,24 +18,42 @@ export function RenameSymbol({
   const { files, target } = plan;
   const [next, change] = useState(target.name);
   const [error, fail] = useState("");
+  // In C++, Clang reads the renamed programs first.
+  const [checking, check] = useState(false);
+  // The workspace can change meanwhile, and commit has to notice.
+  const latest = useRef(commit);
+  latest.current = commit;
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
   const count = target.occurrences.length;
   return (
-    <Modal title="Rename symbol" close={close}>
+    <Modal title={t("Rename symbol")} close={close}>
       <form
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
+          if (checking) return;
+          check(true);
           try {
-            commit(plan.apply(next), next);
+            const changed = await plan.apply(next);
+            if (!closed.current) latest.current(changed, next);
           } catch (e) {
             fail((e as Error).message);
+          } finally {
+            check(false);
           }
         }}
       >
         <label>
-          New name for <code>{target.name}</code>
+          {rich("New name for <code>{name}</code>", { name: target.name })}
           <input
             data-focus
             value={next}
+            readOnly={checking}
             onFocus={(e) => e.target.select()}
             onChange={(e) => {
               change(e.target.value);
@@ -42,13 +62,20 @@ export function RenameSymbol({
           />
         </label>
         <p>
-          {count} {count === 1 ? "occurrence" : "occurrences"} in{" "}
-          {filesOf(files, target)} · History keeps the version before
+          {plural(
+            count,
+            "{count} occurrence in {files}",
+            "{count} occurrences in {files}",
+            { files: filesOf(files, target) },
+          )}{" "}
+          · {t("History keeps the version before")}
         </p>
         <SymbolSites files={files} target={target} next={next} />
         {sites(files, target).some((site) => site.doc.cells) && (
           <p className="muted">
-            Uses document order. Run All to refresh the session after renaming.
+            {t(
+              "Uses document order. Run All to refresh the session after renaming.",
+            )}
           </p>
         )}
         {error && (
@@ -58,10 +85,13 @@ export function RenameSymbol({
         )}
         <div className="actions">
           <button type="button" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
-          <button className="primary" disabled={!next || next === target.name}>
-            Rename
+          <button
+            className="primary"
+            disabled={checking || !next || next === target.name}
+          >
+            {checking ? t("Checking…") : t("Rename")}
           </button>
         </div>
       </form>
@@ -84,7 +114,9 @@ function sites(files: Doc[], target: Target) {
 // One file by name, several as a count.
 export function filesOf(files: Doc[], target: Target) {
   const names = new Set(sites(files, target).map((site) => site.doc.name));
-  return names.size === 1 ? [...names][0] : names.size + " files";
+  return names.size === 1
+    ? [...names][0]
+    : plural(names.size, "{count} file", "{count} files");
 }
 
 export function SymbolSites({
@@ -115,8 +147,10 @@ export function SymbolSites({
               <>
                 <span>
                   {several ? doc.name + " · " : ""}
-                  {cell === undefined ? "" : "Cell " + (cell + 1) + " · "}L
-                  {line.length}
+                  {cell === undefined
+                    ? ""
+                    : t("Cell {number}", { number: cell + 1 }) + " · "}
+                  L{line.length}
                 </span>{" "}
                 <code>
                   {before}
@@ -156,15 +190,19 @@ export function SymbolSites({
             disabled={!page}
             onClick={() => setPage(page - 1)}
           >
-            Previous
+            {t("Previous")}
           </button>
-          {start + 1}–{Math.min(count, start + 40)} of {count}
+          {t("{first}–{last} of {count}", {
+            first: start + 1,
+            last: Math.min(count, start + 40),
+            count,
+          })}
           <button
             type="button"
             disabled={start + 40 >= count}
             onClick={() => setPage(page + 1)}
           >
-            Next
+            {t("Next")}
           </button>
         </div>
       )}

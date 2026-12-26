@@ -1,35 +1,35 @@
-// What a browser cannot offer to C programs. The Libraries panel warns about
+import { msg } from "./i18n/translate.ts";
+import { cHeader } from "./cppHeaders.ts";
+import type { Language } from "./language.ts";
+
+// What a browser cannot offer to programs. The Libraries panel warns about
 // these, and the library check confirms that each one is still missing.
 // Keep the wording here, so a pointer to a desktop app only needs one edit.
 export type WebLimit = {
   // The affected names. Without names, the whole header is unavailable.
   names?: string[];
   reason: string;
+  // Programs in C23 or C++ use a newer C library, which has it.
+  onlyBeforeC23?: boolean;
 };
 
-export const notOnWeb = "Not available on the web.";
-const noLongDouble = (alternative: string) =>
-  `${notOnWeb} The program stops at this call. Use ${alternative} instead.`;
-const comingSoon = "Coming soon with C23.";
+const needsC23 = {
+  reason: msg(
+    "Needs C23 or C++. Choose C23 at the top, or in Settings under Compiler.",
+  ),
+  onlyBeforeC23: true,
+};
 
 export const webLimits: Record<string, WebLimit[]> = {
-  "setjmp.h": [
-    {
-      reason: `${notOnWeb} This build lacks WebAssembly non-local jump support.`,
-    },
-  ],
-  "signal.h": [
-    { reason: `${notOnWeb} This build does not link WASI signal emulation.` },
-  ],
-  "threads.h": [
-    {
-      reason: `${notOnWeb} The header declares thread APIs, but this runtime is single-threaded.`,
-    },
-  ],
+  "setjmp.h": [needsC23],
+  "signal.h": [needsC23],
+  "threads.h": [needsC23],
   "fenv.h": [
     {
       names: ["FE_DOWNWARD", "FE_TOWARDZERO", "FE_UPWARD"],
-      reason: `${notOnWeb} WebAssembly always rounds to the nearest value.`,
+      reason: msg(
+        "Not available on the web. WebAssembly always rounds to the nearest value.",
+      ),
     },
     {
       names: [
@@ -39,37 +39,35 @@ export const webLimits: Record<string, WebLimit[]> = {
         "FE_OVERFLOW",
         "FE_UNDERFLOW",
       ],
-      reason: `${notOnWeb} WebAssembly does not record floating-point exceptions.`,
+      reason: msg(
+        "Not available on the web. WebAssembly does not record floating-point exceptions.",
+      ),
     },
   ],
   "stdio.h": [
     {
       names: ["tmpfile", "tmpnam", "L_tmpnam", "TMP_MAX"],
-      reason: `${notOnWeb} There is no folder for temporary files. Use fopen with a name of your own.`,
+      ...needsC23,
     },
-    {
-      names: ["printf: %Lf", "scanf: %Lf"],
-      reason: `${notOnWeb} The program stops at this conversion. Convert the long double to double and use %f.`,
-    },
+    { names: ["printf: %Lf", "scanf: %Lf"], ...needsC23 },
   ],
   "stdlib.h": [
     {
       names: ["system"],
-      reason: `${notOnWeb} A browser cannot start other programs.`,
+      reason: msg(
+        "Not available on the web. A browser cannot start other programs.",
+      ),
     },
-    { names: ["strtold"], reason: noLongDouble("strtod") },
+    { names: ["strtold"], ...needsC23 },
   ],
-  "wchar.h": [{ names: ["wcstold"], reason: noLongDouble("wcstod") }],
-  "time.h": [
-    {
-      names: ["clock"],
-      reason: `${notOnWeb} There is no processor clock. Use timespec_get to measure time.`,
-    },
-  ],
+  "wchar.h": [{ names: ["wcstold"], ...needsC23 }],
+  "time.h": [{ names: ["clock"], ...needsC23 }],
   "kann.h": [
     {
       names: ["kann_copy_mt"],
-      reason: `${notOnWeb} KANN trains on a single thread here, so there is nothing to copy. Remove this call.`,
+      reason: msg(
+        "Not available on the web. KANN trains on a single thread here, so there is nothing to copy. Remove this call.",
+      ),
     },
   ],
   "miniaudio.h": [
@@ -83,33 +81,78 @@ export const webLimits: Record<string, WebLimit[]> = {
         "ma_context_init",
         "ma_context_get_devices",
       ],
-      reason: `${notOnWeb} Programs cannot open a sound card. Set noDevice in ma_engine_config, read the sound with ma_engine_read_pcm_frames and pass it to play_sound from sound.h.`,
+      reason: msg(
+        "Not available on the web. Programs cannot open a sound card. Set noDevice in ma_engine_config, read the sound with ma_engine_read_pcm_frames and pass it to play_sound from sound.h.",
+      ),
     },
   ],
   "sqlite3.h": [
     {
       names: ["PRAGMA journal_mode = WAL"],
-      reason: `${notOnWeb} It needs memory shared between programs. SQLite keeps its normal journal, and transactions work.`,
+      reason: msg(
+        "Not available on the web. It needs memory shared between programs. SQLite keeps its normal journal, and transactions work.",
+      ),
     },
   ],
   "unity.h": [
     {
       names: ["TEST_ASSERT: ends the test when it fails"],
-      reason: `${notOnWeb} A failed test runs to its end, but its later assertions are skipped. Return from the test yourself before using a pointer that can be NULL.`,
+      reason: msg(
+        "Not available on the web. A failed test runs to its end, but its later assertions are skipped. Return from the test yourself before using a pointer that can be NULL.",
+      ),
     },
   ],
-  "stdbit.h": [{ reason: comingSoon }],
-  "stdckdint.h": [{ reason: comingSoon }],
+  filesystem: [
+    {
+      names: [
+        "create_symlink",
+        "create_directory_symlink",
+        "read_symlink",
+        "copy_symlink",
+      ],
+      reason: msg("Not available on the web. There are no symbolic links."),
+    },
+    {
+      names: ["permissions", "perms", "perm_options"],
+      reason: msg("Not available on the web. Files have no permissions."),
+    },
+    {
+      names: ["space", "space_info"],
+      reason: msg(
+        "Not available on the web. Files are in memory, not on a disk.",
+      ),
+    },
+  ],
+  "stdbit.h": [needsC23],
+  "stdckdint.h": [needsC23],
 };
 
-export function headerLimit(header: string) {
-  return webLimits[header]?.find((limit) => !limit.names)?.reason;
+const limitsIn = (header: string, language: Language, c23: boolean) =>
+  (webLimits[cHeader(header) ?? header] ?? []).filter(
+    (limit) => !limit.onlyBeforeC23 || (language === "c" && !c23),
+  );
+
+export function headerLimit(
+  header: string,
+  language: Language = "c",
+  c23 = false,
+) {
+  return limitsIn(header, language, c23).find((limit) => !limit.names)?.reason;
 }
-export function partialLimits(header: string) {
-  return (webLimits[header] ?? []).filter((limit) => limit.names);
+export function partialLimits(
+  header: string,
+  language: Language = "c",
+  c23 = false,
+) {
+  return limitsIn(header, language, c23).filter((limit) => limit.names);
 }
-export function limitOf(header: string, names: string[]) {
-  return webLimits[header]?.find(
+export function limitOf(
+  header: string,
+  names: string[],
+  language: Language = "c",
+  c23 = false,
+) {
+  return limitsIn(header, language, c23).find(
     (limit) => !limit.names || names.every((n) => limit.names!.includes(n)),
   )?.reason;
 }

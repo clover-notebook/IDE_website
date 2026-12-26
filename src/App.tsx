@@ -18,11 +18,10 @@ import { CloudCheck, LoaderCircle, Minimize } from "lucide-react";
 import { included, includeLine } from "./catalog";
 import { clangFormat } from "./editor/clangFormat";
 import { onSymbol } from "./editor/symbols";
-import type { Extension } from "./extensions/host";
 import { historyLimit, type Cause } from "./history";
 import {
   allFolders,
-  availableStandard,
+  isC23,
   newDoc,
   unique,
   type Cell,
@@ -32,20 +31,25 @@ import {
   type Workspace,
 } from "./model";
 import { Notice } from "./workbench/Notice";
+import { viewOf } from "./ui/childWindow";
 import { rememberLook } from "./loading/look";
 import { motionScale } from "./motionSpeed";
-import type { Problem } from "./notebook";
+import { languageOf, workspaceLanguage, type Language } from "./language";
+import { cellIndex, type Problem } from "./notebook";
 import { err } from "./runtime/protocol";
-import { useRunner } from "./runtime/useRunner";
+import { useRunner, type WantedRun } from "./runtime/useRunner";
 import type { Project, Saved } from "./storage";
+import type { Source } from "./runtime/protocol";
+import { trust } from "./links/place";
+import type { UserLibrary } from "./userLibraries/library";
+import type { Account } from "./sync/github";
 import { chooseTheme } from "./theme";
 import { themes } from "./themes";
 import { codeActions } from "./ui/codeMenu";
 import "./ui/codeMap/map.css";
-import { interfaceScale, rem } from "./ui/scale";
+import { rem } from "./ui/scale";
 import { FileIcon, IconButton, TextOnly } from "./ui/common";
 import { Editor, type EditorProps } from "./ui/Editor";
-import { Extensions } from "./ui/Extensions";
 import { FileContents, useFileViews } from "./ui/fileViews";
 import {
   fade,
@@ -56,11 +60,11 @@ import {
   rise,
   useMotionSpeed,
 } from "./ui/motion";
+import { useCodeFont } from "./ui/CodeFontControl";
 import { useMinimapLook } from "./ui/MinimapControls";
 import { NavigationRail } from "./ui/NavigationRail";
 import { ExecutionModeDialog, Notebook } from "./ui/Notebook";
 import { Preferences } from "./ui/Preferences";
-import { LibraryCheck } from "./ui/LibraryCheck";
 import { RenameSymbol } from "./ui/RenameSymbol";
 import { Sidebar, type Location, type Side } from "./ui/Sidebar";
 import { Terminal } from "./ui/Terminal";
@@ -82,25 +86,41 @@ import {
 import { Menu, useMenu } from "./workbench/Menu";
 import {
   applicationMenus,
+  exportActions,
   fileActions,
   folderActions,
   minimapActions,
   paletteActions,
+  accountActions,
   repositoryActions,
   workspaceActions,
 } from "./workbench/menus";
 import { CommitPanel } from "./workbench/CommitPanel";
 import { AddKeyDialog } from "./workbench/AddKeyDialog";
+import { AccountPicture } from "./workbench/GitHubAccount";
 import { GitHubPanel } from "./workbench/GitHubPanel";
+import { basename } from "./paths";
+import { useLiveCheck } from "./runtime/useLiveCheck";
+import { ProjectDialog } from "./workbench/ProjectDialog";
+import { changeProject } from "./project/changeProject";
+import { projectOptions } from "./project/projectOptions";
+import { NewBranchDialog } from "./workbench/NewBranchDialog";
+import { NewRepositoryDialog } from "./workbench/NewRepositoryDialog";
 import { RemoveRepositoryDialog } from "./workbench/RemoveRepositoryDialog";
 import { Palette } from "./workbench/Palette";
+import { isPrintable } from "./print/sections";
+import { OpenLinkDialog } from "./workbench/OpenLinkDialog";
+import { TrustBar, TrustDialog } from "./workbench/Trust";
 import { NewsDialog } from "./workbench/news/NewsDialog";
 import { GuideDialog } from "./workbench/StartDialogs";
 import { StartPage } from "./workbench/StartPage";
 import { StatusBar } from "./workbench/StatusBar";
+import { SwitchBranchDialog } from "./workbench/SwitchBranchDialog";
 import { SyncDialog } from "./workbench/SyncDialog";
 import { TabBar } from "./workbench/TabBar";
 import { TopBar } from "./workbench/TopBar";
+import { Tour } from "./workbench/tour/Tour";
+import { TourInvite } from "./workbench/tour/TourInvite";
 import {
   menuButtons,
   type Action,
@@ -108,15 +128,35 @@ import {
   type Dialog,
   type MenuName,
 } from "./workbench/types";
+import { loadTutorial } from "./tutorial/load";
+import { tutorialNames } from "./tutorial/tutorial";
 import { useAutosave } from "./workbench/useAutosave";
 import { useConnection, type ConnectionState } from "./workbench/useConnection";
 import { useEditorNavigation } from "./workbench/useEditorNavigation";
 import { useFileCommands } from "./workbench/useFileCommands";
 import { useHistory } from "./workbench/useHistory";
 import { useImports } from "./workbench/useImports";
+import { useMarkdownExport } from "./workbench/useMarkdownExport";
+import {
+  linkCopier,
+  useLinks,
+  useOpenedLink,
+  type LinkState,
+} from "./workbench/useLinks";
 import { useNaming } from "./workbench/useNaming";
 import { useNarrow } from "./workbench/useNarrow";
+import { SetupDialog } from "./workbench/setup/SetupDialog";
+import { StorageDialog } from "./workbench/StorageDialog";
+import {
+  useStorageSpace,
+  type StorageSpace,
+} from "./workbench/useStorageSpace";
 import { useNotice } from "./workbench/useNotice";
+import { ChangesBar } from "./workbench/ChangesBar";
+import { LanguageOffer } from "./workbench/LanguageOffer";
+import { DeletedFileDialog } from "./workbench/DeletedFileDialog";
+import { NotebookChanges } from "./workbench/NotebookChanges";
+import { useFileChanges } from "./workbench/useFileChanges";
 import { useRepository } from "./workbench/useRepository";
 import {
   useRepositoryKeys,
@@ -127,6 +167,7 @@ import {
   type RepositoryList,
 } from "./workbench/useRepositoryList";
 import { useShortcuts } from "./workbench/useShortcuts";
+import { useGitHubAccount } from "./workbench/useGitHubAccount";
 import { useSignIn, type SignInState } from "./workbench/useSignIn";
 import { useSync } from "./workbench/useSync";
 import { useSymbolCommands } from "./workbench/useSymbolCommands";
@@ -137,11 +178,23 @@ import {
 } from "./workbench/useTerminalWindow";
 import { useZoom } from "./workbench/useZoom";
 import {
+  useHeaderDocs,
+  useLibraryChecks,
+  useUserLibraries,
+  type UserLibraries,
+} from "./workbench/useUserLibraries";
+import { RemoveLibraryDialog } from "./workbench/RemoveLibraryDialog";
+import { exampleLibrary, libraryDocs } from "./userLibraries/copy";
+import {
   closeTabs,
+  copyFolder,
   emptyWorkspace,
+  filesInside,
   insertFile,
   isCEditor,
+  cppName,
   isCSource,
+  isMarkdown,
   isRunnable,
   moveTabs,
   prependLine,
@@ -150,6 +203,25 @@ import {
   withCells,
 } from "./workspace";
 import { changeZoom } from "./zoom";
+import { t } from "./i18n/translate";
+import { useLanguage } from "./i18n/useLanguage";
+
+const AddLibraryDialog = lazy(() =>
+  import("./workbench/AddLibraryDialog").then((module) => ({
+    default: module.AddLibraryDialog,
+  })),
+);
+// Few people open it, and it brings a check for every library.
+const LibraryCheck = lazy(() => import("./ui/LibraryCheck"));
+// It colors code in many languages.
+const PrintDialog = lazy(() => import("./workbench/PrintDialog"));
+
+// How a workspace appears that replaces the one on screen.
+type Arrival = {
+  side?: Side;
+  // It is not in storage, and need not be until the user changes it.
+  temporary?: boolean;
+};
 
 const emptyProblems: Problem[] = [];
 const noProjects: Project[] = [];
@@ -162,12 +234,12 @@ export default function App({
   initial: Saved;
   writable: boolean;
 }) {
-  // Remount the runner, editors and extension host as one boundary. No
+  // Remount the runner and editors as one boundary. No
   // worker messages, undo stacks or captured values cross workspaces.
   const [current, activate] = useState<{
     data: Saved;
     epoch: number;
-    side?: Side;
+    arrival?: Arrival;
   }>({ data: initial, epoch: 0 });
   // First, so that a sign-in that is finishing comes before anything that uses it.
   const signIn = useSignIn();
@@ -177,8 +249,12 @@ export default function App({
     signIn.signedIn,
   );
   const repositoryList = useRepositoryList(repositoryKeys, signIn.fetcher);
+  const account = useGitHubAccount(repositoryKeys, signIn.fetcher);
+  const userLibraries = useUserLibraries();
+  const space = useStorageSpace();
   // Here, so that it stays open when another workspace opens.
   const terminalWindow = useTerminalWindow();
+  const openedLink = useOpenedLink();
   return (
     <Workbench
       key={current.epoch}
@@ -188,11 +264,15 @@ export default function App({
       connection={connection}
       repositoryKeys={repositoryKeys}
       repositoryList={repositoryList}
+      account={account}
+      userLibraries={userLibraries}
+      space={space}
       terminalWindow={terminalWindow}
       switched={current.epoch > 0}
-      startSide={current.side}
-      activate={(data, side) =>
-        activate({ data, side, epoch: current.epoch + 1 })
+      arrival={current.arrival}
+      openedLink={openedLink}
+      activate={(data, arrival) =>
+        activate({ data, arrival, epoch: current.epoch + 1 })
       }
     />
   );
@@ -207,9 +287,13 @@ function Workbench({
   connection,
   repositoryKeys,
   repositoryList,
+  account,
+  userLibraries,
+  space,
   terminalWindow,
   switched,
-  startSide = "Explorer",
+  arrival: { side: startSide = "Explorer", temporary = false } = {},
+  openedLink,
   activate,
 }: {
   initial: Saved;
@@ -218,11 +302,14 @@ function Workbench({
   connection: ConnectionState;
   repositoryKeys: RepositoryKeys;
   repositoryList: RepositoryList;
+  account?: Account;
+  userLibraries: UserLibraries;
+  space: StorageSpace;
   terminalWindow: TerminalWindow;
   switched: boolean;
-  // The side panel that is open at first.
-  startSide?: Side;
-  activate: (next: Saved, side?: Side) => void;
+  arrival?: Arrival;
+  openedLink: LinkState;
+  activate: (next: Saved, arrival?: Arrival) => void;
 }) {
   // Stays undefined until it changes, so that opening Clover saves nothing.
   const [savedOthers, setOthers] = useState(initial.others);
@@ -235,11 +322,18 @@ function Workbench({
   const file = w.files.find((f) => f.id === w.active);
   const liveWorkspace = useRef(w);
   liveWorkspace.current = w;
+  const headerDocs = useHeaderDocs(userLibraries.list);
+  const liveHeaders = useRef(headerDocs);
+  liveHeaders.current = headerDocs;
   useEffect(
-    () => listenForHints(() => liveWorkspace.current, s.parameterHelp),
+    () =>
+      listenForHints(
+        () => liveWorkspace.current,
+        s.parameterHelp,
+        () => liveHeaders.current,
+      ),
     [s.parameterHelp],
   );
-  const [extensions, setExtensions] = useState<Extension[]>([]);
   const [side, setSide] = useState<Side | null>(narrow ? null : startSide);
   useEffect(() => {
     if (narrow) setSide(null);
@@ -253,19 +347,45 @@ function Workbench({
   useLayoutEffect(() => {
     root.current!.dataset.ready = "";
   }, []);
-  const [dialog, showDialog] = useState<Dialog | null>(null);
-  const { menu, openMenu, menuAt, closeMenu } = useMenu(
+  const [dialog, showDialog] = useState<Dialog | null>(() =>
+    // Say it at once, before the user starts to rely on the code.
+    switched && initial.workspace.untrusted ? { type: "trust" } : null,
+  );
+  const { menu, openMenu, menuAt, menuBeside, closeMenu } = useMenu(
     s.zoom,
     s.density !== "default",
   );
   const { notice, notify, dismissNotice } = useNotice();
+  useLanguage(s.language, () =>
+    notify(
+      t(
+        "This language could not be downloaded. Check your connection, then choose it again.",
+      ),
+      "error",
+    ),
+  );
   const [dragging, setDragging] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const addCell = useRef<(kind: Kind) => void>(() => {});
   const tree = useFileTree(w);
   const selection = useFileSelection(w, tree.rows);
-  const r = useRunner(w, setWorkspace, s, notify);
+  const r = useRunner(
+    w,
+    setWorkspace,
+    s,
+    notify,
+    userLibraries.list,
+    (wanted) => showDialog({ type: "trust", run: wanted }),
+  );
+  // Continues with what the user wanted to run, once they trust the code.
+  const wantedRun = useRef<WantedRun>(undefined);
+  useEffect(() => {
+    const wanted = wantedRun.current;
+    wantedRun.current = undefined;
+    if (wanted && !w.untrusted) r.run(...wanted);
+  }, [w.untrusted]);
+  const libraryChecks = useLibraryChecks(r, notify);
   const terminalView = terminalWindow.view;
   // Makes room for the editor, unless the terminal has its own window.
   const hideTerminal = () => {
@@ -278,8 +398,10 @@ function Workbench({
       versions: history.steps,
       others: savedOthers,
     },
-    initial: switched ? undefined : initial,
+    initial: switched && !temporary ? undefined : initial,
+    temporary,
     writable,
+    space,
     notify,
     dialogOpen: !!dialog,
     noticeOpen: !!notice,
@@ -305,8 +427,6 @@ function Workbench({
   });
   const textOnly = s.density === "text";
   const changeSettings = (patch: Partial<Settings>) => {
-    if (patch.standard !== undefined && !availableStandard(patch.standard))
-      return;
     const apply = () => setSettings((prev) => ({ ...prev, ...patch }));
     if ("density" in patch) relayout(apply);
     else if ("zoom" in patch) resizeAll(apply);
@@ -319,12 +439,15 @@ function Workbench({
   };
 
   const fileViews = useFileViews(file);
+  // Assigned below, because showing changes needs the navigation first.
+  const hideChanges = useRef<(opened: Doc) => void>(() => {});
   const navigation = useEditorNavigation({
     workspace: w,
     setWorkspace,
     file,
     onOpen: (location) => {
-      if (location.line) fileViews.showText(location.doc);
+      fileViews.goTo(location);
+      hideChanges.current(location.doc);
       if (s.dock === "Full screen") hideTerminal();
       hideOverlay();
     },
@@ -341,6 +464,7 @@ function Workbench({
     file,
     files: w.files,
     busy: r.busy,
+    understand: r.understand,
     navigation,
     showDialog,
     notify,
@@ -359,16 +483,28 @@ function Workbench({
     hideOverlay,
     notify,
   });
-  function switchTo(project: Project) {
-    if (r.busy) return notify("Finish or stop the current run first.", "hint");
-    activate({
-      ...project,
-      settings: s,
-      others: [
-        { workspace: w, versions: history.flush() },
-        ...others.filter((p) => p !== project),
-      ],
-    });
+  const markdownExport = useMarkdownExport(w.files, notify);
+  function switchTo(
+    project: Project,
+    {
+      side,
+      workspace = project.workspace,
+    }: { side?: Side; workspace?: Workspace } = {},
+  ) {
+    if (r.busy)
+      return notify(t("Finish or stop the current run first."), "hint");
+    activate(
+      {
+        ...project,
+        workspace,
+        settings: s,
+        others: [
+          { workspace: w, versions: history.flush() },
+          ...others.filter((p) => p !== project),
+        ],
+      },
+      { side },
+    );
   }
   const repository = useRepository({
     keys: repositoryKeys,
@@ -385,22 +521,67 @@ function Workbench({
     onReceive: r.clearProblems,
     notify,
   });
+  const links = useLinks({
+    opened: openedLink,
+    ready: repositoryKeys.ready && signIn.ready,
+    repository,
+    busy: r.busy,
+    projects: () => [{ workspace: w, versions: history.flush() }, ...others],
+    showSnippet(project, replaces) {
+      const current = { workspace: w, versions: history.flush() };
+      // Other people's code that was only looked at would pile up.
+      const untouched =
+        temporary &&
+        w.untrusted &&
+        w === initial.workspace &&
+        !current.versions.length;
+      activate(
+        {
+          ...project,
+          settings: s,
+          others:
+            untouched || replaces?.workspace === w
+              ? others.filter((p) => p !== replaces)
+              : [current, ...others.filter((p) => p !== replaces)],
+        },
+        // Saving it at once would stop other tabs from saving their work.
+        { temporary: save.healthy && !save.dirty },
+      );
+    },
+    showOpening: (link) =>
+      showDialog(link ? { type: "open-link", link } : null),
+    notify,
+  });
+  const fileChanges = useFileChanges({
+    repository,
+    workspace: w,
+    file,
+    running: !!r.busy,
+    editors,
+    open(doc) {
+      open({ doc });
+      fileViews.showText(doc);
+    },
+    showDeleted: (file) => showDialog({ type: "deleted-file", file }),
+    notify,
+  });
+  hideChanges.current = fileChanges.leaveNotebook;
   // Deletes a repository's workspace from this browser, after the user agreed.
   function removeRepository(workspace: Workspace) {
     if (workspace === w) {
       if (r.busy)
-        return notify("Finish or stop the current run first.", "hint");
+        return notify(t("Finish or stop the current run first."), "hint");
       const [next, ...rest] = others.length
         ? others
-        : [{ workspace: emptyWorkspace("My workspace"), versions: [] }];
-      activate({ ...next, settings: s, others: rest }, "GitHub");
+        : [{ workspace: emptyWorkspace(t("My workspace")), versions: [] }];
+      activate({ ...next, settings: s, others: rest }, { side: "GitHub" });
     } else if (others.some((project) => project.workspace === workspace)) {
       sync.restart();
       setOthers((old) =>
         old?.filter((project) => project.workspace !== workspace),
       );
-      notify(`Removed ${workspace.name} from Clover`);
-    } else notify("This workspace just changed. Try again.", "hint");
+      notify(t("Removed {name} from Clover", { name: workspace.name }));
+    } else notify(t("This workspace just changed. Try again."), "hint");
   }
   const { importFiles, applyImport } = useImports({
     workspace: w,
@@ -418,19 +599,19 @@ function Workbench({
   });
 
   const [focused, setFocused] = useState(false);
-  // Reveal run results, interactive input, and any newly opened file.
+  const touring = dialog?.type === "tour";
+  // Reveal run results, interactive input, any newly opened file, and what the
+  // tour shows.
   useLayoutEffect(() => {
     setFocused(false);
-  }, [w.active, r.busy, side, r.panel]);
+  }, [w.active, r.busy, side, r.panel, touring]);
   function toggleFocus() {
     // Which editors are visible depends on the new layout.
     relayout(() => setFocused(!focused));
     const current = currentEditor();
     const view = current?.dom.getClientRects().length
       ? current
-      : [...editors.current.values()].find(
-          (v) => v.dom.getClientRects().length,
-        );
+      : editors.current.created().find((v) => v.dom.getClientRects().length);
     view?.focus();
   }
 
@@ -444,7 +625,7 @@ function Workbench({
     cause = editCause.current,
   ) {
     if (r.watches.enabled(id))
-      r.watches.message(id, "Source changed. Run to refresh values.");
+      r.watches.message(id, t("Source changed. Run to refresh values."));
     const change = cause ? history.because(cause) : setWorkspace;
     change((old) => patchDoc(old, id, patch));
     if (r.busy || r.profile || r.coverage || r.problems.length)
@@ -459,36 +640,58 @@ function Workbench({
       r.show("Terminal");
       return;
     }
-    const match = p.file.match(/^cell-(\d+)\.c$/);
+    const index = cellIndex(p.file);
     const doc = w.files.find((f) =>
-      match ? f.id === r.owner : f.name === p.file,
+      index === undefined ? f.name === p.file : f.id === shownProblems.owner,
     );
     if (!doc) return r.show("Terminal");
     if (s.dock === "Full screen" || narrow) hideTerminal();
     openFromTerminal({
       doc,
-      cell: match ? doc.cells?.[+match[1] - 1]?.id : undefined,
+      cell: index === undefined ? undefined : doc.cells?.[index]?.id,
       line: p.line,
       col: p.col,
     });
   }
+  const shownProblems = useLiveCheck(w, file, s, r);
+  // The program whose project settings are on show.
+  const program =
+    (isRunnable(file) ? file : w.files.find((f) => isRunnable(f)))?.name ?? "";
+  // Bars, menus and new files follow the language of the open file.
+  const language = file
+    ? languageOf(file, w.files)
+    : workspaceLanguage(w.files);
   const naming = useNaming({
+    language,
     workspace: w,
     setWorkspace,
+    because: history.because,
+    notify,
     others: others.map((p) => p.workspace),
     file,
     reveal: tree.reveal,
-    onPathsChange: (renamed) => {
-      if (renamed && r.watches.enabled(renamed.id))
-        r.watches.message(renamed.id, "Source changed. Run to refresh values.");
+    moveFolder: tree.moveFolder,
+    onPathsChange: (changed) => {
+      for (const { id } of changed)
+        if (r.watches.enabled(id))
+          r.watches.message(id, t("Source changed. Run to refresh values."));
       if (r.busy || r.profile || r.coverage || r.problems.length)
         r.clearProblems();
     },
     showDialog,
     openWorkspace: (workspace) => switchTo({ workspace, versions: [] }),
-    onDone: () => {
+    onDone: (created, visual) => {
       close();
       hideOverlay();
+      if (!created) return;
+      if (!s.setUp && isRunnable(created))
+        showDialog({
+          type: "setup",
+          language: languageOf(created),
+          visualFile: visual ? created.id : undefined,
+        });
+      else if (visual)
+        showDialog({ type: "code-map", unit: created.id, edit: true });
     },
   });
   const run = () => file && r.run(file);
@@ -502,56 +705,134 @@ function Workbench({
   async function format(id = currentId()) {
     const view = editors.current.get(id);
     if (!view || !file || !isCEditor(file, id))
-      return notify("Select C code first.", "hint");
+      return notify(t("Select code first."), "hint");
     try {
       const formatted = await clangFormat(view, {
         indent: s.indent,
         finalNewline: !file.cells,
+        cpp: language === "c++",
         apply: (change) => {
           editCause.current = { kind: "formatted" };
           view.dispatch(change);
           editCause.current = undefined;
         },
       });
-      if (formatted) notify("Formatted with clang-format");
-      else notify("Code changed. Format again.", "hint");
+      if (formatted) notify(t("Formatted with clang-format"));
+      else notify(t("Code changed. Format again."), "hint");
     } catch (e) {
-      notify("Format failed · " + err(e), "error");
+      notify(t("Format failed · {problem}", { problem: err(e) }), "error");
     }
   }
   function include(header: string) {
     if (!file || !isCSource(file))
-      return notify("Select a C file or notebook first.", "hint");
+      return notify(t("Select a code file or notebook first."), "hint");
     if (included(file).has(header))
-      return notify("Header already included.", "hint");
+      return notify(t("Header already included."), "hint");
     update(prependLine(file, includeLine(header), selected));
-    notify("Added " + header);
+    notify(t("Added {name}", { name: header }));
     hideOverlay();
+  }
+  async function addLibrary(library: UserLibrary) {
+    const remembered = await userLibraries.add(library);
+    notify(
+      remembered
+        ? t("Added {name}. Include it with {line}", {
+            name: library.name,
+            line: includeLine(library.headers[0]),
+          })
+        : t(
+            "This browser can’t store {name}. You can use it until you close this page.",
+            { name: library.name },
+          ),
+      remembered ? "done" : "error",
+    );
+    void libraryChecks.check(library);
+  }
+  // Puts files that belong together in a new folder, and shows them.
+  function addFolder(name: string, files: Source[]) {
+    const { add, target } = copyFolder(
+      w,
+      { files: libraryDocs(name, files) },
+      name,
+      "",
+    );
+    history.because({ kind: "imported" })(add);
+    setSide("Explorer");
+    tree.reveal(target);
+    return target;
+  }
+  async function startExampleLibrary(language: Language) {
+    const { name, files } = await exampleLibrary(language);
+    const folder = addFolder(name, files);
+    notify(
+      t("Added the folder {folder}. Its README explains each file.", {
+        folder,
+      }),
+    );
   }
 
   async function openTerminalWindow(onTop: boolean) {
     const result = await terminalWindow.open(onTop);
     if (result === "blocked")
       return notify(
-        "Your browser blocked the window. Allow pop-ups for this site, then try again.",
+        t(
+          "Your browser blocked the window. Allow pop-ups for this site, then try again.",
+        ),
         "error",
       );
     if (result === "failed")
-      return notify("Your browser could not keep the window on top.", "error");
+      return notify(
+        t("Your browser could not keep the window on top."),
+        "error",
+      );
     if (result === "needs-click") {
       showDialog({ type: "pin-terminal" });
-      notify("Confirm in the main window to keep the terminal on top.", "hint");
+      notify(
+        t("Confirm in the main window to keep the terminal on top."),
+        "hint",
+      );
       return window.focus();
     }
     // So that the terminal is back in its place when the window closes.
     if (!r.panel) r.show("Terminal");
   }
 
+  function print(files: Doc[]) {
+    // Markdown has a look of its own, the one of its preview.
+    if (files.length === 1 && isMarkdown(files[0]))
+      return markdownExport.printMarkdown(files[0]);
+    const printable = files.filter(isPrintable);
+    if (printable.length) showDialog({ type: "print", files: printable });
+    else notify(t("There is no text or code to print here."), "hint");
+  }
+
   const commands: Commands = {
     ...fileCommands,
+    downloadWebPage: markdownExport.downloadWebPage,
+    print: (files = file ? [file] : w.files) => print(files),
+    printFolder: (folder) => print(filesInside(w, folder)),
     exportFile: () => fileCommands.exportFile(),
     create: naming.create,
+    async openTutorial(kind) {
+      const name = tutorialNames[kind];
+      const existing = w.files.find((f) => f.name === name);
+      if (existing) open({ doc: existing });
+      hideOverlay();
+      if (existing) return;
+      const tutorial = await loadTutorial(kind);
+      setWorkspace((old) =>
+        // A second click can come before the text has arrived.
+        old.files.some((f) => f.name === name)
+          ? old
+          : insertFile(old, tutorial),
+      );
+    },
+    startTour() {
+      changeSettings({ welcomed: true });
+      showDialog({ type: "tour" });
+    },
     renameFolder: naming.renameFolder,
+    setAllFolders: tree.setAllFolders,
     pickFiles: () => filePicker.current?.click(),
     open,
     closeTabs: (files) => setWorkspace((old) => closeTabs(old, files)),
@@ -559,7 +840,7 @@ function Workbench({
       setWorkspace((old) => moveTabs(old, files, before)),
     editAction: (run) => () => {
       const view = currentEditor();
-      if (!view) return notify("Select an editor first.", "hint");
+      if (!view) return notify(t("Select an editor first."), "hint");
       view.focus();
       run(view);
     },
@@ -581,7 +862,10 @@ function Workbench({
       setSide("GitHub");
       // After the panel appears and the menu has given its focus back.
       requestAnimationFrame(() =>
-        document.getElementById("find-repository")?.focus(),
+        (
+          document.getElementById("find-repository") ??
+          document.querySelector<HTMLElement>(".github-panel button")
+        )?.focus(),
       );
     },
     searchWorkspace,
@@ -606,10 +890,11 @@ function Workbench({
         : undefined,
     toggleFocus,
     changeSettings,
+    copyLink: (workspace = w, target) => linkCopier(workspace, target, notify),
     zoom: (step) => {
       const zoom = changeZoom(s.zoom, step);
       changeSettings({ zoom });
-      notify(`Zoom ${zoom}%`);
+      notify(t("Zoom {zoom}%", { zoom }));
     },
   };
   const menus = applicationMenus(commands, {
@@ -627,18 +912,44 @@ function Workbench({
   const explorerState = {
     canPaste: fileCommands.canPaste,
     hasFolders: folders.length > 0,
+    canCollapse: tree.canCollapse,
+    canExpand: tree.canExpand,
   };
+  async function signOut() {
+    await sync.stopUsingSignIn();
+    await signIn.signOut();
+  }
+  function accountMenu(e: React.MouseEvent, from: "bar" | "panel") {
+    if (!account) return;
+    const actions = accountActions(
+      commands,
+      account,
+      from,
+      signIn.signedIn
+        ? {
+            chooseRepositories: () =>
+              signIn.chooseRepositories("open-repository"),
+            signOut: () => void signOut(),
+          }
+        : undefined,
+    );
+    if (from === "bar")
+      menuBeside("account", actions, e.currentTarget.getBoundingClientRect());
+    else menuAt("account", actions, e);
+  }
   const explorerActions = (files: Doc[]) =>
     fileActions(commands, files, explorerState);
   function contextMenu(
     e: React.MouseEvent,
-    id: "doc" | "explorer",
+    id: "doc" | "explorer" | "terminal",
     items: Action[],
   ) {
     e.preventDefault();
     e.stopPropagation();
     const bounds = e.currentTarget.getBoundingClientRect();
-    openMenu(id, items, e.clientX || bounds.left, e.clientY || bounds.bottom);
+    openMenu(id, items, e.clientX || bounds.left, e.clientY || bounds.bottom, {
+      page: viewOf(e.currentTarget),
+    });
   }
   useShortcuts({
     dialogOpen: !!dialog,
@@ -690,23 +1001,35 @@ function Workbench({
           symbol: onSymbol(c?.source ?? f.source, offset),
           notify,
         });
-        openMenu("code", items, x, y, view);
+        openMenu("code", items, x, y, { view });
       },
       coverage:
         r.panel === "Coverage" && r.coverage?.file.id === f.id
           ? r.coverage.lines.filter((l) => l.cell === i)
           : undefined,
       playbackLine: highlighted?.cell === i ? highlighted.line : undefined,
-      complete: (text, pos) => r.complete(f, i, text, pos),
-      completionScope: { file: f, files: w.files },
+      before: c ? undefined : fileChanges.shown?.before,
+      onChangeCounts: fileChanges.setCounts,
+      complete: (text, pos, kind) => r.complete(f, i, text, pos, kind),
+      completionScope: {
+        file: f,
+        files: w.files,
+        libraries: userLibraries.list,
+      },
       text: c?.source ?? f.source,
-      name: c ? `cell-${i + 1}.c` : f.name,
+      name: c
+        ? `cell-${i + 1}${languageOf(f) === "c++" ? ".cpp" : ".c"}`
+        : f.name,
       settings: s,
       md: f.name.endsWith(".md"),
-      problems: !c || r.owner === f.id ? r.problems : emptyProblems,
+      problems:
+        !c || shownProblems.owner === f.id
+          ? shownProblems.problems
+          : emptyProblems,
+      onSleep: (wake) => editors.current.sleeps(id, wake),
       onReady: (v) => {
-        if (v) editors.current.set(id, v);
-        else editors.current.delete(id);
+        if (v) editors.current.ready(id, v);
+        else editors.current.gone(id);
       },
       onFocus: () => {
         select(id);
@@ -731,6 +1054,7 @@ function Workbench({
   const palette = useTheme(s);
   useMotionSpeed(s.motionSpeed);
   useMinimapLook(s.minimapLook);
+  useCodeFont(s.codeFont);
   // The next loading screen appears before the settings can be read.
   useEffect(
     () => rememberLook({ ...palette, motion: motionScale(s.motionSpeed) }),
@@ -750,8 +1074,29 @@ function Workbench({
   const terminal = (
     <Terminal
       r={r}
+      problems={shownProblems.problems}
       s={s}
       onProblem={onProblem}
+      addHeaderFolder={(folder) => {
+        setWorkspace((old) => {
+          const built =
+            old.files.find((f) => f.id === shownProblems.owner)?.name ?? "";
+          const { include, defines } = projectOptions(old.files, built);
+          return changeProject(old, built, {
+            include: [...include.filter((other) => other !== folder), folder],
+            defines,
+          });
+        });
+        r.clearProblems();
+        notify(
+          t(
+            "Added {folder} to the header folders of this project. Run again.",
+            {
+              folder,
+            },
+          ),
+        );
+      }}
       openSource={(doc) => openFromTerminal({ doc })}
       jumpToAnalysis={(cell, line) => {
         const source = r.coverage?.file ?? r.profile?.file;
@@ -764,15 +1109,41 @@ function Workbench({
       onTop={terminalWindow.onTop}
       reattach={terminalView && terminalWindow.close}
       notify={notify}
+      openMenu={(e, items) => contextMenu(e, "terminal", items)}
+      showPlants={(terminalLife) => changeSettings({ terminalLife })}
     />
   );
   const toast = notice && (
     <Notice notice={notice} dismiss={dismissNotice} ref={rise} />
   );
+  const menuInTerminal = !!terminalView && menu?.page === terminalView;
+  const openedMenu = menu && (
+    <Menu
+      menu={menu}
+      items={
+        menu.id === "minimap"
+          ? minimapActions(commands, s)
+          : (menus[menuButtons[menu.id] ?? (menu.id as MenuName)] ?? menu.items)
+      }
+      zoom={s.zoom}
+      changeZoom={(step) => changeSettings({ zoom: changeZoom(s.zoom, step) })}
+      close={closeMenu}
+      onDismiss={() => {
+        if (selection.selecting) selection.selectAll(false);
+      }}
+      beforeAction={() => {
+        if (menu.id === "explorer") sidebarRef.current?.focus();
+      }}
+    />
+  );
   const appearance = {
     "data-density": s.density,
+    "data-ligatures": s.ligatures ? undefined : "off",
     "data-glass": s.liquidGlass ? "liquid" : undefined,
-    style: { "--font": rem(s.font) } as React.CSSProperties,
+    style: {
+      "--font": rem(s.font),
+      "--glass-transparency": s.glassTransparency + "%",
+    } as React.CSSProperties,
   };
   const layout = (
     <div
@@ -825,8 +1196,8 @@ function Workbench({
       {focused && (
         <IconButton
           className="exit-focus"
-          label="Exit focus view (Esc)"
-          textLabel="Exit focus"
+          label={t("Exit focus view (Esc)")}
+          textLabel={t("Exit focus")}
           onClick={toggleFocus}
         >
           <Minimize />
@@ -834,6 +1205,7 @@ function Workbench({
       )}
       <TopBar
         file={file}
+        language={language}
         settings={s}
         runner={r}
         menus={menus}
@@ -855,6 +1227,13 @@ function Workbench({
           nextScheme={themes[s.otherTheme].scheme}
           toggleTheme={() => changeSettings(chooseTheme(s, s.otherTheme))}
           settings={() => commands.showSettings()}
+          account={
+            account && {
+              login: account.login,
+              picture: <AccountPicture account={account} />,
+              open: (e) => accountMenu(e, "bar"),
+            }
+          }
         />
         {side && narrow && (
           <div
@@ -868,6 +1247,7 @@ function Workbench({
             side={side}
             workspace={w}
             file={file}
+            c23={isC23(s.standard)}
             narrow={narrow}
             close={() => setSide(null)}
             open={open}
@@ -890,6 +1270,9 @@ function Workbench({
               renameFile: (f) => naming.create("Rename file", f),
               renameFolder: naming.renameFolder,
               move: (entry, folder) => {
+                // Dropping is quick, so show first what it changes elsewhere.
+                if (naming.moveUpdates(entry, folder).length)
+                  return showDialog({ type: "move", entry, to: folder });
                 const problem = naming.moveEntry(entry, folder);
                 if (problem) notify(problem, "error");
               },
@@ -916,9 +1299,27 @@ function Workbench({
                 : undefined
             }
             renameWorkspace={() => naming.create("Rename workspace")}
+            userLibraries={{
+              list: userLibraries.list,
+              states: libraryChecks.states,
+              add: () => showDialog({ type: "add-library" }),
+              update: (library) =>
+                showDialog({ type: "add-library", update: library }),
+              check: (library) => void libraryChecks.check(library),
+              copy: (library) => {
+                const folder = addFolder(
+                  // A folder can't end like a file.
+                  library.name.replaceAll(".", "-"),
+                  library.files,
+                );
+                notify(t("Copied to the folder {folder}", { folder }));
+              },
+              remove: (library) =>
+                showDialog({ type: "remove-library", library }),
+            }}
             insert={include}
-            checkLibraries={(header) =>
-              showDialog({ type: "library-check", header })
+            checkLibraries={(language, header) =>
+              showDialog({ type: "library-check", language, header })
             }
             example={(name, text) => {
               setWorkspace((old) =>
@@ -938,10 +1339,10 @@ function Workbench({
               <GitHubPanel
                 keys={repositoryKeys}
                 signIn={signIn}
-                signOut={async () => {
-                  await sync.stopUsingSignIn();
-                  await signIn.signOut();
-                }}
+                account={account}
+                accountMenu={(e) => accountMenu(e, "panel")}
+                signOut={signOut}
+                newRepository={() => showDialog({ type: "new-repository" })}
                 repository={repository}
                 list={repositoryList}
                 busy={r.busy}
@@ -960,7 +1361,9 @@ function Workbench({
                           ? setSide("Explorer")
                           : repository.show(workspace),
                       openCopy: () =>
-                        void repository.open(workspace.repository!.path, true),
+                        void repository.open(workspace.repository!.path, {
+                          copy: true,
+                        }),
                     }),
                   )
                 }
@@ -973,7 +1376,10 @@ function Workbench({
                   const doc = w.files.find((f) => f.name === path);
                   if (doc) open({ doc, cell, line });
                 }}
+                showChange={(change) => void fileChanges.show(change)}
+                loading={fileChanges.loading}
                 chooseRepository={commands.showRepositories}
+                showDialog={showDialog}
               />
             )}
             {side === "Variables" && (
@@ -982,17 +1388,6 @@ function Workbench({
                 file={isRunnable(file) ? file : undefined}
                 watches={r.watches}
                 busy={r.busy}
-              />
-            )}
-            {side === "Extensions" && (
-              <Extensions
-                key={currentId()}
-                extensions={extensions}
-                change={setExtensions}
-                file={file}
-                active={currentId()}
-                editor={currentEditor}
-                onApply={hideOverlay}
               />
             )}
           </Sidebar>
@@ -1009,6 +1404,9 @@ function Workbench({
             }
             commands={commands}
           />
+          {w.untrusted && (
+            <TrustBar ask={() => showDialog({ type: "trust" })} />
+          )}
           <div
             className={"content " + (s.dock === "Right" ? "split" : "")}
             onContextMenu={(e) => {
@@ -1016,16 +1414,23 @@ function Workbench({
               if (!map) return;
               e.preventDefault();
               // Beside the map, so that every change can be seen on it.
-              openMenu(
+              menuBeside(
                 "minimap",
                 minimapActions(commands, s),
-                map.getBoundingClientRect().left - 254 * interfaceScale(),
+                map.getBoundingClientRect(),
                 e.clientY,
               );
             }}
           >
             {file ? (
-              file.cells ? (
+              file.cells && fileChanges.shown ? (
+                <NotebookChanges
+                  key={file.id}
+                  file={file}
+                  shown={fileChanges.shown}
+                  close={fileChanges.hide}
+                />
+              ) : file.cells ? (
                 <Notebook
                   key={file.id}
                   file={file}
@@ -1053,11 +1458,45 @@ function Workbench({
                     open({ doc: file, line, col });
                   }}
                   download={() => commands.exportFile()}
-                  editor={() => <Editor {...editor()} />}
+                  editor={() => (
+                    <>
+                      {fileChanges.shown && (
+                        <ChangesBar
+                          shown={fileChanges.shown}
+                          counts={fileChanges.counts}
+                          view={() => editors.current.get(file.id)}
+                          close={fileChanges.hide}
+                        />
+                      )}
+                      {file.name.endsWith(".c") && (
+                        <LanguageOffer
+                          file={file}
+                          newName={cppName(w, file)}
+                          rename={() => naming.renameToCpp(file)}
+                        />
+                      )}
+                      <Editor key="editor" {...editor()} />
+                    </>
+                  )}
+                  exportMenu={
+                    isMarkdown(file)
+                      ? (e) =>
+                          menuAt(
+                            "export",
+                            exportActions(commands, file),
+                            e,
+                            true,
+                          )
+                      : undefined
+                  }
                 />
               )
             ) : (
-              <StartPage workspace={w} commands={commands} />
+              <StartPage
+                workspace={w}
+                language={s.language}
+                commands={commands}
+              />
             )}
             {r.panel && !terminalView && terminal}
           </div>
@@ -1065,36 +1504,17 @@ function Workbench({
       </div>
       <StatusBar
         file={file}
+        language={language}
         editing={!fileViews.View}
         settings={s}
         runner={r}
+        problems={shownProblems.problems}
         position={navigation.position}
         sync={sync.status}
         repository={repository}
         commands={commands}
       />
-      {menu && (
-        <Menu
-          menu={menu}
-          items={
-            menu.id === "minimap"
-              ? minimapActions(commands, s)
-              : (menus[menuButtons[menu.id] ?? (menu.id as MenuName)] ??
-                menu.items)
-          }
-          zoom={s.zoom}
-          changeZoom={(step) =>
-            changeSettings({ zoom: changeZoom(s.zoom, step) })
-          }
-          close={closeMenu}
-          onDismiss={() => {
-            if (selection.selecting) selection.selectAll(false);
-          }}
-          beforeAction={() => {
-            if (menu.id === "explorer") sidebarRef.current?.focus();
-          }}
-        />
-      )}
+      {!menuInTerminal && openedMenu}
       {dialog?.type === "code-map" && file && (
         <Suspense fallback={null}>
           <CodeMap
@@ -1118,7 +1538,10 @@ function Workbench({
           jumpTo={(location) => {
             close();
             if (!dialog.files.every((f) => w.files.includes(f)))
-              return notify("A file changed. Find references again.", "hint");
+              return notify(
+                t("A file changed. Find references again."),
+                "hint",
+              );
             open(location);
           }}
         />
@@ -1134,10 +1557,15 @@ function Workbench({
               current.length !== dialog.plan.files.length ||
               !current.every((f) => dialog.plan.files.includes(f))
             )
-              throw Error("A file changed. Close this preview and try again.");
+              throw Error(
+                t("A file changed. Close this preview and try again."),
+              );
             if (changed.length > historyLimit)
               throw Error(
-                `This changes ${changed.length} files, and History can only keep ${historyLimit} of them.`,
+                t(
+                  "This changes {count} files, and History can only keep {historyLimit} of them.",
+                  { count: changed.length, historyLimit },
+                ),
               );
             const cause: Cause = {
               kind: "symbol",
@@ -1173,8 +1601,14 @@ function Workbench({
           initial={dialog.name}
           folder={dialog.folder}
           folders={folders}
-          submit={(name, location, visual) =>
-            naming.submitName(dialog, name, location, visual)
+          updates={
+            dialog.purpose === "Rename file" ||
+            dialog.purpose === "Rename folder"
+              ? (name) => naming.nameUpdates(dialog, name)
+              : undefined
+          }
+          submit={(name, location, skipped, visual) =>
+            naming.submitName(dialog, name, location, skipped, visual)
           }
           close={close}
         />
@@ -1182,9 +1616,11 @@ function Workbench({
       {dialog?.type === "move" && (
         <MoveDialog
           entry={dialog.entry}
+          to={dialog.to}
           folders={folders}
-          submit={(folder) => {
-            const problem = naming.moveEntry(dialog.entry, folder);
+          updates={(folder) => naming.moveUpdates(dialog.entry, folder)}
+          submit={(folder, skipped) => {
+            const problem = naming.moveEntry(dialog.entry, folder, skipped);
             if (!problem) close();
             return problem;
           }}
@@ -1227,6 +1663,55 @@ function Workbench({
           change={changeSettings}
           close={close}
           start={dialog.tab}
+          openSetup={() => showDialog({ type: "setup", language })}
+          openProject={() => showDialog({ type: "project" })}
+          startTour={commands.startTour}
+        />
+      )}
+      {dialog?.type === "project" && (
+        <ProjectDialog
+          workspace={w}
+          program={program}
+          save={(options) =>
+            setWorkspace((old) => changeProject(old, program, options))
+          }
+          openFile={(path) => {
+            const doc = w.files.find((f) => f.name === path);
+            if (doc) open({ doc });
+          }}
+          close={close}
+        />
+      )}
+      {dialog?.type === "setup" && (
+        <SetupDialog
+          settings={s}
+          language={dialog.language}
+          change={changeSettings}
+          close={() => {
+            if (file && dialog.visualFile === file.id)
+              showDialog({ type: "code-map", unit: file.id, edit: true });
+            else close();
+          }}
+        />
+      )}
+      {touring && (
+        <Tour
+          narrow={narrow}
+          side={side}
+          showSide={setSide}
+          panel={r.panel}
+          showPanel={r.setPanel}
+          openTutorial={(kind) => {
+            close();
+            void commands.openTutorial(kind);
+          }}
+          close={close}
+        />
+      )}
+      {!file && !s.welcomed && (
+        <TourInvite
+          accept={commands.startTour}
+          decline={() => changeSettings({ welcomed: true })}
         />
       )}
       {dialog?.type === "execution" && file?.cells && (
@@ -1252,11 +1737,75 @@ function Workbench({
           close={close}
         />
       )}
+      {dialog?.type === "storage" && (
+        <StorageDialog
+          space={space}
+          save={save}
+          exportWorkspace={commands.exportWorkspace}
+          sync={() => showDialog({ type: "sync" })}
+          close={close}
+        />
+      )}
       {dialog?.type === "sync" && (
         <SyncDialog sync={sync} signIn={signIn} close={close} />
       )}
       {dialog?.type === "add-key" && (
         <AddKeyDialog keys={repositoryKeys} notify={notify} close={close} />
+      )}
+      {dialog?.type === "new-repository" && (
+        <NewRepositoryDialog
+          keys={repositoryKeys.all}
+          signedIn={signIn.signedIn}
+          login={account?.login}
+          taken={(repositoryList.found ?? []).map(({ path }) => basename(path))}
+          fetcher={signIn.fetcher}
+          onCreate={({ path }) => {
+            void repository.open(path);
+            // It must be there to click on if it can't be opened yet.
+            repositoryList.load();
+          }}
+          onGoToGitHub={() =>
+            // Back from there, the new one should be in the list.
+            addEventListener("focus", () => repositoryList.load(), {
+              once: true,
+            })
+          }
+          close={close}
+        />
+      )}
+      {dialog?.type === "open-link" && (
+        <OpenLinkDialog
+          link={dialog.link}
+          repository={repository}
+          signIn={signIn}
+          retry={() => void links.openRepository(dialog.link)}
+          close={close}
+        />
+      )}
+      {dialog?.type === "trust" && w.untrusted && (
+        <TrustDialog
+          untrusted={w.untrusted}
+          running={!!dialog.run}
+          confirm={() => {
+            wantedRun.current = dialog.run;
+            setWorkspace(trust);
+            close();
+          }}
+          close={close}
+        />
+      )}
+      {dialog?.type === "deleted-file" && (
+        <DeletedFileDialog file={dialog.file} close={close} />
+      )}
+      {dialog?.type === "new-branch" && (
+        <NewBranchDialog repository={repository} close={close} />
+      )}
+      {dialog?.type === "switch-branch" && (
+        <SwitchBranchDialog
+          repository={repository}
+          branch={dialog.branch}
+          close={close}
+        />
       )}
       {dialog?.type === "remove-repository" && (
         <RemoveRepositoryDialog
@@ -1269,7 +1818,52 @@ function Workbench({
         />
       )}
       {dialog?.type === "library-check" && (
-        <LibraryCheck header={dialog.header} close={close} />
+        <Suspense>
+          <LibraryCheck
+            header={dialog.header}
+            language={dialog.language}
+            c23={isC23(s.standard)}
+            close={close}
+          />
+        </Suspense>
+      )}
+      {dialog?.type === "print" && (
+        <Suspense>
+          <PrintDialog
+            workspace={w}
+            chosen={dialog.files}
+            settings={s}
+            change={(print) => changeSettings({ print })}
+            notify={notify}
+            close={close}
+          />
+        </Suspense>
+      )}
+      {dialog?.type === "add-library" && (
+        <Suspense>
+          <AddLibraryDialog
+            workspace={w}
+            libraries={userLibraries.list}
+            update={dialog.update}
+            keys={repositoryKeys.all}
+            repositories={(repositoryList.found ?? []).map(({ path }) => path)}
+            fetcher={signIn.fetcher}
+            add={(library) => void addLibrary(library)}
+            startExample={(language) => void startExampleLibrary(language)}
+            close={close}
+          />
+        </Suspense>
+      )}
+      {dialog?.type === "remove-library" && (
+        <RemoveLibraryDialog
+          library={dialog.library}
+          files={w.files}
+          confirm={() => {
+            void userLibraries.remove(dialog.library);
+            close();
+          }}
+          close={close}
+        />
       )}
       {dialog?.type === "keys" && <ShortcutsDialog close={close} />}
       {dialog?.type === "about" && <AboutDialog close={close} />}
@@ -1280,7 +1874,7 @@ function Workbench({
       {dragging && (
         <div className="drop" ref={fade}>
           <BrandMark />
-          Drop files to open
+          {t("Drop files to open")}
         </div>
       )}
       {r.busy && (
@@ -1295,8 +1889,10 @@ function Workbench({
       )}
       {save.showTip && (
         <div className="toast save-tip" role="status" ref={rise}>
-          <CloudCheck /> Clover saves automatically in this browser. You can
-          keep typing.
+          <CloudCheck />{" "}
+          {t(
+            "Clover saves automatically in this browser. You can keep typing.",
+          )}
         </div>
       )}
       {toast}
@@ -1304,6 +1900,7 @@ function Workbench({
         createPortal(
           <div className="app" {...appearance}>
             {terminal}
+            {menuInTerminal && openedMenu}
             {toast}
           </div>,
           terminalView.document.getElementById("root")!,

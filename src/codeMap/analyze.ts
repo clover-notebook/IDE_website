@@ -1,8 +1,8 @@
-import type { Doc } from "../model.ts";
+import { isSource } from "../language.ts";
 import { resolveInclude } from "../paths.ts";
 import {
   isVariable,
-  isSourceFile,
+  type MapSource,
   type CodeGraph,
   type MapSymbol,
   type Reference,
@@ -13,12 +13,10 @@ const isDeclaration = (d: Declaration) => d.kind === "Prototype" || d.external;
 
 // The first file is the active document. Only follow headers reached by an
 // include, even when the map also contains other translation units.
-export function analyze(sources: Doc[]): CodeGraph {
+export function analyze(sources: MapSource[]): CodeGraph {
   const warnings = new Set<string>();
   const files = new Map(sources.map((doc) => [doc.name, doc]));
-  const pending = new Set(
-    sources.filter((doc, i) => !i || isSourceFile(doc.name)),
-  );
+  const pending = new Set(sources.filter((doc, i) => !i || isSource(doc.name)));
   const visible = new Map<string, Set<string>>();
   const declarations: Declaration[] = [];
   const uses: Use[] = [];
@@ -39,7 +37,7 @@ export function analyze(sources: Doc[]): CodeGraph {
     const parsed = readDocument(doc, warnings, budget);
     const headers = new Set<string>();
     for (const path of parsed.includes) {
-      const header = resolveInclude(files, doc.name, path);
+      const header = resolveInclude(files, doc.name, path, doc.folders);
       if (header && !header.cells) {
         headers.add(header.id);
         pending.add(header);
@@ -67,7 +65,7 @@ export function analyze(sources: Doc[]): CodeGraph {
     globals.set(d.name, matches);
   }
   const sourcesById = new Set(
-    [...pending].filter((f) => isSourceFile(f.name)).map((f) => f.id),
+    [...pending].filter((f) => isSource(f.name)).map((f) => f.id),
   );
   // Local bindings have already been resolved in source order. Prefer a
   // definition in this unit over a unique, externally linked definition.

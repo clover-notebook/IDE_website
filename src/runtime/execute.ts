@@ -3,6 +3,8 @@ import { profiler } from "./profiler.ts";
 import { coverageCounters } from "./coverage.ts";
 import { recorder } from "./recording.ts";
 import { fileTree, writtenFiles } from "./fileTree.ts";
+import { keepFileFacts } from "./fileFacts.ts";
+import { fixWasi } from "./wasiFixes.ts";
 import {
   ConsoleStdout,
   PreopenDirectory,
@@ -12,6 +14,9 @@ import {
 import { chartLimits } from "../charts.ts";
 import { chartRecorder } from "./chartRecorder.ts";
 import { mediaRecorder } from "./mediaRecorder.ts";
+import { endings } from "./ending.ts";
+import { stackTraces } from "./stackTrace.ts";
+import { threads, withOwnLocals, type StackSwitching } from "./threads.ts";
 import { SessionRun } from "./session.ts";
 import type {
   Answer,
@@ -21,6 +26,10 @@ import type {
   Execute,
   Frame,
 } from "./protocol.ts";
+import { checks } from "./mistakes.ts";
+import { explainCrash } from "./crash.ts";
+import { cellIndex } from "../notebook.ts";
+import { t } from "../i18n/translate.ts";
 
 type Host = {
   send: (m: Event) => void;
@@ -29,13 +38,12 @@ type Host = {
   // Width of DrawText output. Only a browser can measure its own fonts.
   measureText?: (text: string, size: number) => number;
 };
+// Outside of the workspace, so its files disappear with the program. A folder of
+// the workspace with the same name could not be reached.
+const temporaryFolder = "/.clover-tmp";
 const encode = new TextEncoder();
 const decode = new TextDecoder();
-type Jspi = typeof WebAssembly & {
-  Suspending: new (fn: Function) => WebAssembly.ImportValue;
-  promising: (fn: Function) => () => Promise<void>;
-};
-const wasm = WebAssembly as Jspi;
+const wasm = WebAssembly as typeof WebAssembly & StackSwitching;
 export const supportsJSPI =
   typeof wasm.Suspending === "function" && typeof wasm.promising === "function";
 
@@ -68,11 +76,13 @@ export async function execute(job: Execute, host: Host) {
   const stream = (stderr: boolean) => {
     const decoder = new TextDecoder();
     return new ConsoleStdout((chunk) => {
-      if (session?.silent) return;
+      if (session?.hidden) return;
       total += chunk.length;
       if (total > 512 * 1024)
         throw Error(
-          "Output stopped at 512 KiB. Check the program for an endless loop.",
+          t(
+            "Output stopped at 512 KiB. Check the program for an endless loop.",
+          ),
         );
       if (channel !== stderr) flush();
       channel = stderr;
@@ -80,15 +90,30 @@ export async function execute(job: Execute, host: Host) {
       if (text.length >= 8192 || performance.now() - last > 32) flush();
     });
   };
+  const ownFiles = new Set([
+    job.fileName,
+    ...job.files.map((file) => file.path),
+  ]);
+  const isCell = (file: string) => cellIndex(file) !== undefined;
   const args = [job.fileName, ...job.args];
-  const wasi = new WASI(
-    args,
-    [],
-    [new ConsoleStdout(() => {}), stream(false), stream(true), root],
-  );
+  // The place for current_zone() in C++, see scripts/timezones.cpp.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const environment = ["TMPDIR=" + temporaryFolder];
+  if (zone) environment.push("TZ=" + zone);
+  const wasi = new WASI(args, environment, [
+    new ConsoleStdout(() => {}),
+    stream(false),
+    stream(true),
+    root,
+    new PreopenDirectory(temporaryFolder, new Map()),
+  ]);
+  fixWasi(wasi);
   const mem = () => wasi.inst.exports.memory.buffer;
   const view = () => new DataView(mem());
   const media = mediaRecorder(mem);
+  // A notebook replays what cells saw, so that they give the same results.
+  let settle = (_at: number, _size: number, write: () => number): unknown =>
+    write();
   if (session) {
     // Both WASI imports write their result into guest memory. Preserve those
     // bytes so a time-based seed or random draw keeps its original value.
@@ -103,7 +128,7 @@ export async function execute(job: Execute, host: Host) {
       if (saved) {
         if (saved.bytes.length !== size)
           throw Error(
-            "Random input size changed. Restart the notebook session.",
+            t("Random input size changed. Restart the notebook session."),
           );
         data.set(saved.bytes);
         return 0;
@@ -117,7 +142,9 @@ export async function execute(job: Execute, host: Host) {
       sample("clock", ptr, 8, () => clock_time_get(id, precision, ptr));
     wasi.wasiImport.random_get = (ptr, size) =>
       sample("random", ptr, size, () => random_get(ptr, size));
+    settle = (at, size, write) => sample("clock", at, size, write);
   }
+  keepFileFacts(wasi, settle);
   const str = (ptr: number, n = 512) => {
     const b = new Uint8Array(mem(), ptr, Math.min(n, mem().byteLength - ptr));
     const end = b.indexOf(0);
@@ -169,9 +196,22 @@ export async function execute(job: Execute, host: Host) {
     const answer = exchange({ type: "input" });
     return answer instanceof Promise ? answer.then(accept) : accept(answer);
   };
+  const recording = job.visualize ? recorder() : undefined;
+  const turns = threads(
+    () => wasi.inst.exports,
+    host.async ? wasm : undefined,
+    profile?.turn ?? recording?.turn,
+  );
   const suspend = (fn: (...args: number[]) => unknown) =>
     host.async
-      ? new wasm.Suspending(async (...args: number[]) => fn(...args))
+      ? new wasm.Suspending(async (...args: number[]) => {
+          const result = fn(...args);
+          // A notebook repeats earlier cells, and when an answer came would
+          // decide which thread goes on.
+          return result instanceof Promise && !session
+            ? turns.meanwhile(result)
+            : result;
+        })
       : fn;
   let width = 640,
     height = 360,
@@ -218,37 +258,57 @@ export async function execute(job: Execute, host: Host) {
     return present();
   };
   const coverage = job.coverage ? coverageCounters(job.coverage) : undefined;
-  const recording = job.visualize ? recorder() : undefined;
+  const checked = job.checked
+    ? checks(job.bytes, mem, (file) => ownFiles.has(file) || isCell(file))
+    : undefined;
+  const ending = endings();
+  const traces = stackTraces();
   const imports = {
-    wasi_snapshot_preview1: { ...wasi.wasiImport, fd_read: suspend(read) },
-    clover: {
+    wasi_snapshot_preview1: ending.guard({
+      ...wasi.wasiImport,
+      fd_read: suspend(read),
+    }),
+    clover: ending.guard({
+      ...turns.imports,
+      stack_frames: (at: number, most: number) => {
+        const frames = traces.frames().slice(0, most);
+        new Uint32Array(mem(), at, frames.length).set(frames);
+        return frames.length;
+      },
+      stack_name: (frame: number, at: number, size: number) => {
+        const name = encode.encode(traces.name(frame));
+        const part = name.subarray(0, size);
+        new Uint8Array(mem(), at, part.length).set(part);
+        return name.length;
+      },
+      ...checked?.imports,
       ...recording?.imports,
       ...profile?.imports,
       ...watches?.imports,
       ...(coverage && { cover: coverage.cover }),
       cell: (index: number) => {
-        if (!session) throw Error("Missing notebook session.");
+        if (!session) throw Error(t("Missing notebook session."));
         finishCell();
         session.enter(index);
         if (!session.silent && !session.complete) send({ type: "cell", index });
       },
       plot: (name: number, x: number, y: number) => {
-        if (!session?.silent) charts.point(str(name, 128) || "Series", x, y);
+        if (!session?.hidden) charts.point(str(name, 128) || "Series", x, y);
       },
       plot_chart: (title: number, x: number, y: number) => {
-        if (session?.silent) return;
+        if (session?.hidden) return;
         const text = (ptr: number) => (ptr ? str(ptr) || undefined : undefined);
         charts.start({ title: text(title), x: text(x), y: text(y) });
       },
       plot_bar: (name: number, label: number, value: number) => {
-        if (session?.silent) return;
+        if (session?.hidden) return;
         charts.bar(str(name, 128) || "Series", str(label, 128), value);
       },
       plot_histogram: (name: number, value: number) => {
-        if (!session?.silent) charts.sample(str(name, 128) || "Series", value);
+        if (!session?.hidden) charts.sample(str(name, 128) || "Series", value);
       },
       plot_bins: (count: number) => {
-        if (!session?.silent) charts.bins(count);
+        if (!session?.hidden) charts.bins(count);
       },
       plot_heatmap: (
         name: number,
@@ -256,14 +316,16 @@ export async function execute(job: Execute, host: Host) {
         rows: number,
         columns: number,
       ) => {
-        if (session?.silent) return;
+        if (session?.hidden) return;
         const count = rows * columns;
         if (rows < 1 || columns < 1 || count > chartLimits.cells)
           throw Error(
-            "plot_heatmap needs at least one row and column, and up to 65,536 values.",
+            t(
+              "plot_heatmap needs at least one row and column, and up to 65,536 values.",
+            ),
           );
         if (!values || values % 8 || values + count * 8 > mem().byteLength)
-          throw Error("plot_heatmap needs a pointer to its double values.");
+          throw Error(t("plot_heatmap needs a pointer to its double values."));
         charts.heatmap(
           str(name, 128) || "Heatmap",
           [...new Float64Array(mem(), values, count)],
@@ -277,7 +339,7 @@ export async function execute(job: Execute, host: Host) {
         height: number,
         channels: number,
       ) => {
-        if (session?.silent) return;
+        if (session?.hidden) return;
         flush();
         const picture = media.picture(
           title ? str(title) : "",
@@ -295,7 +357,7 @@ export async function execute(job: Execute, host: Host) {
         channels: number,
         rate: number,
       ) => {
-        if (session?.silent) return;
+        if (session?.hidden) return;
         flush();
         const sound = media.sound(
           title ? str(title) : "",
@@ -308,7 +370,7 @@ export async function execute(job: Execute, host: Host) {
       },
       InitWindow: (w: number, h: number, p: number) => {
         if (w <= 0 || h <= 0 || w > 2560 || h > 1600)
-          throw Error("Choose a canvas up to 2560 × 1600.");
+          throw Error(t("Choose a canvas up to 2560 × 1600."));
         width = w;
         height = h;
         title = str(p);
@@ -352,25 +414,26 @@ export async function execute(job: Execute, host: Host) {
         color: number,
         label: number,
       ) => {
-        if (session?.silent) return;
+        if (session?.hidden) return;
         if (draw.length >= 30000)
-          throw Error("Frame exceeds 30,000 primitives.");
+          throw Error(t("Frame exceeds 30,000 primitives."));
         draw.push([op, x, y, a, b, color, label ? str(label, 1024) : ""]);
       },
       EndDrawing: suspend(frame),
-    },
+    }),
   };
-  const mod = await WebAssembly.compile(job.bytes);
+  const mod = await WebAssembly.compile(withOwnLocals(job.bytes));
   const instance = await WebAssembly.instantiate(mod, imports);
   wasi.inst = instance as unknown as WASI["inst"];
   let code = 0;
   try {
-    const start = instance.exports._start as () => void;
-    if (host.async) await wasm.promising(start)();
-    else start();
+    await turns.run(instance.exports._start as () => void);
   } catch (e) {
-    if (e instanceof WASIProcExit) code = e.code;
-    else throw e;
+    const reason = ending.reason(e);
+    if (reason instanceof WASIProcExit) code = reason.code;
+    else if (checked && reason instanceof Error)
+      throw checked.explain(reason, explainCrash(reason, !!job.notebook));
+    else throw reason;
   } finally {
     finishCell();
     if (recording) send({ type: "recording", data: recording.data });
@@ -378,11 +441,13 @@ export async function execute(job: Execute, host: Host) {
   if (profile) send({ type: "profile", ...profile.finish() });
   if (coverage) send({ type: "coverage", hits: coverage.hits });
   const files = writtenFiles(root.dir, job.files);
+  const leaks = session ? undefined : checked?.leaks(instance.exports);
   send({
     type: "exit",
     code,
     files,
     traces: session?.result,
     captures: watches?.values,
+    leaks,
   });
 }

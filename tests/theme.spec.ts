@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openExamples } from "./examples";
 
 const color = (page: Page, name: string) =>
   page.evaluate(
@@ -13,8 +14,34 @@ async function openThemeSettings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("./");
+  await openExamples(page);
   await expect(page.locator(".tab.current")).toContainText("signals.ccnb");
+});
+
+test("the theme follows the computer until one is chosen", async ({ page }) => {
+  const root = page.locator("html");
+  const saved = page.locator(".saved");
+  await expect(root).toHaveAttribute("data-theme", "gray");
+  await expect(saved).toHaveText("Saved locally");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "light");
+
+  // A color is a choice too: it belongs to the theme it was made for.
+  const dialog = await openThemeSettings(page);
+  await dialog.getByRole("button", { name: "Pink accent" }).click();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(saved).toHaveText("Saved locally");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "light");
+
+  await page.getByLabel("Toggle theme", { exact: true }).click();
+  await expect(root).toHaveAttribute("data-theme", "gray");
+  await expect(saved).toHaveText("Saved locally");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "gray");
 });
 
 test("Monokai Soft covers the app and survives a reload", async ({ page }) => {
@@ -32,6 +59,24 @@ test("Monokai Soft covers the app and survives a reload", async ({ page }) => {
   await expect(root).toHaveAttribute("data-theme", "monokai");
   await page.getByLabel("Toggle theme", { exact: true }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
+});
+
+test("light and dark themes are listed apart", async ({ page }) => {
+  const dialog = await openThemeSettings(page);
+  const light = dialog.getByRole("group", { name: "Light themes" });
+  const dark = dialog.getByRole("group", { name: "Dark themes" });
+  await expect(light.getByRole("button")).toHaveText([
+    /Light$/,
+    /Meadow$/,
+    /One Light$/,
+    /Solarized Light$/,
+    /Catppuccin Latte$/,
+    /Rosé Pine Dawn$/,
+  ]);
+  await expect(dark.getByRole("button")).toHaveCount(7);
+  await light.getByRole("button", { name: "Meadow" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "meadow");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
 });
 
 test("the theme button returns to the chosen presets, also after a reload", async ({
@@ -59,6 +104,7 @@ test("custom colors apply to one theme, persist and reset", async ({
   page,
 }) => {
   let dialog = await openThemeSettings(page);
+  await dialog.getByRole("button", { name: "Dark", exact: true }).click();
   const reset = dialog.getByRole("button", { name: "Reset all" });
   await expect(reset).toBeDisabled();
   await dialog.getByRole("button", { name: "Pink accent" }).click();
@@ -75,7 +121,7 @@ test("custom colors apply to one theme, persist and reset", async ({
   await expect.poll(() => color(page, "keyword")).toBe("#ff0000");
 
   dialog = await openThemeSettings(page);
-  await dialog.getByRole("button", { name: "Reset keywords color" }).click();
+  await dialog.getByRole("button", { name: "Reset color · Keywords" }).click();
   await expect.poll(() => color(page, "keyword")).toBe("#c7a2ff");
   await expect.poll(() => color(page, "accent")).toBe("#ff86ac");
   await dialog.getByRole("button", { name: "Reset all" }).click();
@@ -86,7 +132,9 @@ test("a color that disappears into the background shows a warning", async ({
   page,
 }) => {
   const dialog = await openThemeSettings(page);
-  const warning = dialog.getByRole("status");
+  const warning = dialog
+    .getByRole("status")
+    .filter({ hasText: "Hard to read" });
   await expect(warning).toHaveCount(0);
   await dialog.getByLabel("Comments", { exact: true }).fill("#15171d");
   await expect(warning).toContainText("Comments");
@@ -105,7 +153,7 @@ test("a plot redraws in the new theme's colors at once", async ({ page }) => {
           return true;
       return false;
     }, rgb);
-  await expect.poll(() => has([36, 43, 58])).toBe(true);
+  await expect.poll(() => has([55, 55, 55])).toBe(true);
   await page.getByLabel("Toggle theme", { exact: true }).click();
   await expect.poll(() => has([223, 229, 236])).toBe(true);
 });

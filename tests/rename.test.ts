@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { cell, newDoc, type Doc } from "../src/model.ts";
 import { definition } from "../src/editor/definition.ts";
+import { loadLibraryFunctions } from "../src/editor/signatures.ts";
 import { prepareRename, symbolAt } from "../src/editor/symbols.ts";
+
+await loadLibraryFunctions();
 
 // "|" marks the caret. Returns every file after the rename, by name.
 function rename(sources: Record<string, string>, next: string) {
@@ -327,4 +330,36 @@ test("definition and references work for types and fields across files", () => {
   const hit = definition(main, main.id, at, files);
   assert.deepEqual([hit?.doc, hit?.line, hit?.col], [header, 2, 7]);
   assert.equal(symbolAt(main, main.id, at, files).occurrences.length, 2);
+});
+
+test("a function that C23 added can be the user's own", () => {
+  assert.equal(
+    one(
+      "int po|wn(int a, int n){return a*n;} int b(void){return pown(1,2);}",
+      "times",
+    ),
+    "int times(int a, int n){return a*n;} int b(void){return times(1,2);}",
+  );
+  assert.equal(
+    one("int a|b(void){return 1;}", "pown"),
+    "int pown(void){return 1;}",
+  );
+});
+
+test("a rename reaches every file that finds the header in the include folder", () => {
+  assert.deepEqual(
+    rename(
+      {
+        "include/list.h": "int size(void);\n",
+        "src/list.c": '#include "list.h"\nint |size(void) { return 1; }\n',
+        "src/main.c": "#include <list.h>\nint main(void) { return size(); }\n",
+      },
+      "count",
+    ),
+    [
+      "int count(void);\n",
+      '#include "list.h"\nint count(void) { return 1; }\n',
+      "#include <list.h>\nint main(void) { return count(); }\n",
+    ],
+  );
 });

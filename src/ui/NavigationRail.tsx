@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  Blocks,
   Boxes,
   Eye,
   Files,
@@ -16,33 +15,33 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { IconButton, TextOnly } from "./common";
+import { arrowDirection, forward } from "./direction";
 import { easeWidth, motionAllowed, motionTime } from "./motion";
 import { interfaceScale, rem } from "./scale";
 import type { Scheme } from "../themes";
 import type { Side } from "./Sidebar";
+import { msg, t } from "../i18n/translate";
 
 const panels: [Side, LucideIcon][] = [
-  ["Explorer", Files],
-  ["Search", Search],
-  ["GitHub", FolderGit2],
-  ["Commit", GitCommitVertical],
-  ["Libraries", Boxes],
-  ["History", History],
-  ["Extensions", Blocks],
-  ["TODO Explorer", ListTodo],
-  ["Variables", Eye],
+  [msg("Explorer"), Files],
+  [msg("Search"), Search],
+  [msg("GitHub"), FolderGit2],
+  [msg("Commit"), GitCommitVertical],
+  [msg("Libraries"), Boxes],
+  [msg("History"), History],
+  [msg("TODO Explorer"), ListTodo],
+  [msg("Variables"), Eye],
 ];
 
 const captions: Record<Side, string> = {
-  Explorer: "Files",
-  Search: "Search",
-  GitHub: "GitHub",
-  Commit: "Commit",
-  Libraries: "Libs",
-  History: "History",
-  Extensions: "Add-ons",
-  "TODO Explorer": "TODO",
-  Variables: "Vars",
+  Explorer: msg("Files"),
+  Search: msg("Search"),
+  GitHub: msg("GitHub"),
+  Commit: msg("Commit"),
+  Libraries: msg("Libs"),
+  History: msg("History"),
+  "TODO Explorer": msg("TODO"),
+  Variables: msg("Vars"),
 };
 
 // Widths here are design sizes. The interface scale is applied on display.
@@ -73,6 +72,12 @@ type Props = {
   nextScheme: Scheme;
   toggleTheme: () => void;
   settings: () => void;
+  // Once Clover is connected to one.
+  account?: {
+    login: string;
+    picture: React.ReactNode;
+    open: (e: React.MouseEvent) => void;
+  };
 };
 
 export function NavigationRail(p: Props) {
@@ -145,10 +150,13 @@ export function NavigationRail(p: Props) {
 
   function item(
     label: string,
-    Icon: LucideIcon,
+    icon: React.ReactNode,
     caption: string,
-    action: () => void,
+    action: (e: React.MouseEvent) => void,
     active?: boolean,
+    title = label,
+    // Where the guided tour finds it, in every language.
+    place?: string,
   ) {
     return (
       <IconButton
@@ -157,19 +165,21 @@ export function NavigationRail(p: Props) {
         textLabel={labels ? label : caption}
         className={active ? "on" : ""}
         aria-pressed={active}
-        onClick={() => {
+        title={title}
+        data-place={place}
+        onClick={(e) => {
           if (overlay) resizeTo(0);
-          action();
+          action(e);
         }}
       >
-        <Icon />
-        {expanded && <span>{label}</span>}
+        {icon}
+        {expanded && <span>{title}</span>}
       </IconButton>
     );
   }
 
   return (
-    <nav ref={rail} className="rail" aria-label="Workspace navigation">
+    <nav ref={rail} className="rail" aria-label={t("Workspace navigation")}>
       <div
         ref={body}
         className="rail-body"
@@ -185,28 +195,47 @@ export function NavigationRail(p: Props) {
         <div className="rail-items" id="rail-items">
           {panels.map(([name, Icon]) =>
             item(
-              name,
-              Icon,
-              captions[name],
+              t(name),
+              <Icon />,
+              t(captions[name]),
               () => p.select(name),
               p.side === name,
+              t(name),
+              name,
             ),
           )}
           <span className="fill" />
-          {item("Shortcuts", Keyboard, "Shortcuts", p.shortcuts)}
+          {item(t("Shortcuts"), <Keyboard />, t("Shortcuts"), p.shortcuts)}
           {item(
-            "Toggle theme",
-            p.nextScheme === "light" ? Sun : Moon,
-            "Theme",
+            t("Toggle theme"),
+            p.nextScheme === "light" ? <Sun /> : <Moon />,
+            t("Theme"),
             p.toggleTheme,
           )}
-          {item("Settings", Settings, "Settings", p.settings)}
+          {p.account &&
+            item(
+              t("GitHub account"),
+              p.account.picture,
+              t("Account"),
+              p.account.open,
+              undefined,
+              p.account.login,
+            )}
+          {item(
+            t("Settings"),
+            <Settings />,
+            t("Settings"),
+            p.settings,
+            undefined,
+            t("Settings"),
+            "Settings",
+          )}
         </div>
         <div
           className="rail-size"
           role="separator"
           tabIndex={0}
-          aria-label="Resize navigation bar"
+          aria-label={t("Resize navigation bar")}
           aria-controls="rail-items"
           aria-orientation="vertical"
           aria-valuemin={0}
@@ -214,22 +243,24 @@ export function NavigationRail(p: Props) {
           aria-valuenow={size}
           aria-valuetext={
             labels
-              ? `${textOnly ? "Labels" : "Icons and labels"}, ${size} pixels`
+              ? textOnly
+                ? t("Labels")
+                : t("Icons and labels")
               : textOnly
-                ? "Short labels"
-                : "Icons only"
+                ? t("Short labels")
+                : t("Icons only")
           }
-          title="Drag to resize navigation · Double-click to toggle labels"
+          title={t("Drag to resize navigation · Double-click to toggle labels")}
           onDoubleClick={() => commit(width ? 0 : expandedWidth)}
           onKeyDown={(e) => {
             if (e.altKey || e.ctrlKey || e.metaKey || drag) return;
-            switch (e.key) {
+            switch (arrowDirection(e.key) ?? e.key) {
               case "Home":
-              case "ArrowLeft":
+              case "backward":
                 commit(0);
                 break;
               case "End":
-              case "ArrowRight":
+              case "forward":
                 commit(expandedWidth);
                 break;
               case "Enter":
@@ -248,7 +279,7 @@ export function NavigationRail(p: Props) {
             const start = body.current!.offsetWidth / scale;
             setDrag({
               id: e.pointerId,
-              offset: start - e.clientX / scale,
+              offset: start - forward(e.clientX) / scale,
               width: start,
               base:
                 parseFloat(getComputedStyle(body.current!).minWidth) / scale,
@@ -262,14 +293,16 @@ export function NavigationRail(p: Props) {
                 0,
                 Math.min(
                   expandedWidth,
-                  Math.round(e.clientX / interfaceScale() + drag.offset),
+                  Math.round(
+                    forward(e.clientX) / interfaceScale() + drag.offset,
+                  ),
                 ),
               ),
             });
           }}
           onPointerUp={(e) => {
             if (drag?.id !== e.pointerId) return;
-            commit(e.clientX / interfaceScale() + drag.offset);
+            commit(forward(e.clientX) / interfaceScale() + drag.offset);
             setDrag(undefined);
           }}
           onLostPointerCapture={(e) => {

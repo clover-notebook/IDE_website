@@ -15,13 +15,13 @@ import {
 } from "../../codeMap/layout";
 import {
   isCall,
-  isCpp,
   isVariable,
   mapSources,
   projectSource,
   type CodeGraph,
   type Site,
 } from "../../codeMap/model";
+import { languageOf } from "../../language";
 import type { Doc } from "../../model";
 import type { EditRequest } from "../../codeMap/map.worker";
 import type { readProgram } from "../../visual/read";
@@ -292,9 +292,15 @@ export default function CodeMap({
     () => new Map(snapshot.files.map((f) => [f.id, f])),
     [snapshot],
   );
-  const cpp = isCpp(doc.name);
-  const multi = snapshot.files.some((f) => projectSource(doc, f));
-  const [allFiles, include] = useState(multi && !cpp && project);
+  const cpp = useMemo(
+    () => languageOf(doc, snapshot.files) === "c++",
+    [doc, snapshot],
+  );
+  const multi = useMemo(
+    () => snapshot.files.some((f) => projectSource(doc, f)),
+    [doc, snapshot],
+  );
+  const [allFiles, include] = useState(multi && project);
   const [stale, markStale] = useState(false);
   const [editing, showEditor] = useState(!!cursor.edit);
   const [dirty, onDirty] = useState(false);
@@ -398,7 +404,7 @@ export default function CodeMap({
                   checked={allFiles}
                   onChange={(e) => include(e.target.checked)}
                 />
-                {cpp ? "All C++ files" : "All C files"}
+                All source files
               </label>
             )}
             {editing ? (

@@ -1,3 +1,4 @@
+import { languageOf } from "../language.ts";
 import { fileBytes } from "../contents.ts";
 import { MAX_FILE, type Doc } from "../model.ts";
 import { basename } from "../paths.ts";
@@ -60,7 +61,11 @@ export function sourceDownload(file: Doc, unit: string, source: string) {
   if (!file.cells) return { name, bytes: fileBytes({ ...file, source }) };
   const cell = file.cells.findIndex((c) => c.id === unit);
   return {
-    name: name.replace(/\.ccnb$/, "") + ".cell-" + (cell + 1) + ".c",
+    name:
+      name.replace(/\.(?:ccnb|cppcnb)$/, "") +
+      ".cell-" +
+      (cell + 1) +
+      (languageOf(file) === "c++" ? ".cpp" : ".c"),
     bytes: new TextEncoder().encode(source),
   };
 }

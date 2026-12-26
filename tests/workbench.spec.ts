@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { libraries } from "../src/libraries.ts";
+import { openExamples, skipSetup } from "./examples";
 const run = (p: Page) => p.locator(".run button").first().click();
 const done = (p: Page) => expect(p.locator(".run")).not.toHaveClass(/stop/);
 const main = (p: Page) =>
@@ -62,7 +63,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => {
     throw error;
   });
-  await page.goto("./");
+  await openExamples(page);
   await expect(page.locator(".plot canvas")).toBeVisible();
 });
 // The 540 ms highlight can finish before the next browser round trip.
@@ -314,6 +315,7 @@ test("new notebook, declarations, shift-enter, local history and mobile", async 
   await page.getByRole("menuitem", { name: "New notebook" }).click();
   await page.getByLabel("File name").fill("calc.ccnb");
   await page.getByText("Create", { exact: true }).click();
+  await skipSetup(page);
   await page.locator(".nb-bar").getByText("Declarations").click();
   await source(page, "int twice(int x){return x*2;}", 1);
   await page.locator(".cell").nth(1).hover();
@@ -350,7 +352,7 @@ test("format, select C17, link two translation units, pass argv and reposition t
   await page.getByLabel("Settings", { exact: true }).click();
   await page.locator(".pref-tabs").getByText("Compiler").click();
   await page.getByLabel(/C standard.*Clang/).selectOption("c17");
-  await page.getByLabel(/Link all C files/).check();
+  await page.getByLabel(/Link all source files/).check();
   await page.getByLabel(/Program arguments/).fill('"café noir"');
   await page.locator(".pref-tabs").getByText("Terminal").click();
   await page.locator(".pref select").first().selectOption("Right");
@@ -838,6 +840,7 @@ test("an older tab cannot overwrite a newer local workspace", async ({
   page,
   context,
 }) => {
+  await expect(page.locator(".saved")).toHaveText("Saved locally");
   const second = await context.newPage();
   await second.goto("./");
   await expect(second.locator(".tab.current")).toContainText("signals.ccnb");
@@ -852,7 +855,7 @@ test("an older tab cannot overwrite a newer local workspace", async ({
   await expect(second.locator(".cm-content")).toContainText("return 21;");
 });
 
-test("@c23-preview C23 prints binary values on rerun and in mixed formats", async ({
+test("C23 prints binary values on rerun and in mixed formats", async ({
   page,
 }) => {
   await main(page);
@@ -898,9 +901,7 @@ int main(void) {
   await expect(terminal(page)).toContainText("exited with code 0");
 });
 
-test("@c23-preview GNU23 notebook cells use the binary formatter", async ({
-  page,
-}) => {
+test("GNU23 notebook cells print binary values", async ({ page }) => {
   await page.getByLabel("Settings", { exact: true }).click();
   await page.locator(".pref-tabs").getByText("Compiler").click();
   await page.getByLabel(/C standard.*Clang/).selectOption("gnu23");
@@ -943,48 +944,68 @@ test("compiler menus show ISO publication years and explain each optimization le
   }
 });
 
-test("C23 stays disabled in the toolbar and mobile compiler settings", async ({
+test("C23 downloads its newer C library only when it is needed, and lasts", async ({
   page,
 }) => {
+  const downloads: string[] = [];
+  page.on("request", (request) => {
+    const name = /toolchain\/lib\/(\w+)\.zip/.exec(request.url())?.[1];
+    if (name) downloads.push(name);
+  });
+  await main(page);
+  await source(
+    page,
+    '#include <stdio.h>\nint main(void) { printf("%ld\\n", __STDC_VERSION__); }',
+  );
+  await run(page);
+  await done(page);
+  await expect(terminal(page)).toContainText("201710");
+  expect(downloads).toEqual([]);
+
   const toolbar = page.getByRole("button", { name: "C standard" });
-  await expect(toolbar).toHaveText("C17");
   await toolbar.click();
-  const c23 = page.getByRole("menuitem", { name: "C23" });
-  await expect(c23).toBeDisabled();
-  await c23.hover();
-  await expect(page.getByRole("tooltip")).toContainText("Coming soon");
-  await page.getByRole("menuitem", { name: "C11" }).click();
-  await expect(toolbar).toHaveText("C11");
+  await page.getByRole("menuitem", { name: "C23" }).click();
+  await expect(toolbar).toHaveText("C23");
+  // It also has setjmp, clock and long double, which the older library lacks.
+  await source(
+    page,
+    `#include <setjmp.h>
+#include <stdbit.h>
+#include <stdio.h>
+#include <time.h>
+static jmp_buf start;
+int main(void) {
+    constexpr int answer = 0b101010;
+    if (setjmp(start) == 0) longjmp(start, 1);
+    printf("%d %.1Lf %u %d\\n", answer, 2.5L, stdc_count_ones(7u), clock() >= 0);
+}`,
+  );
+  await run(page);
+  await done(page);
+  await expect(terminal(page)).toContainText("42 2.5 3 1");
+  expect(downloads).toEqual(["c"]);
+
+  await expect(page.locator(".saved")).toHaveText("Saved locally");
+  await page.reload();
+  await expect(toolbar).toHaveText("C23");
   await page.setViewportSize({ width: 390, height: 820 });
   await page.getByLabel("Settings", { exact: true }).click();
   await page.locator(".pref-tabs").getByText("Compiler").click();
   const select = page.getByLabel(/C standard.*Clang/);
-  await expect(select).toHaveValue("c11");
-  await expect(select).toHaveAccessibleDescription(
-    /C23 and GNU23 are coming soon/,
-  );
-  for (const id of ["c23", "gnu23"]) {
-    const option = select.locator(`option[value="${id}"]`);
-    await expect(option).toHaveJSProperty("disabled", true);
-    await expect(option).toContainText("Coming soon");
-  }
-  await select.selectOption("gnu17");
-  await expect(select).toHaveValue("gnu17");
-  const manifest = await (
-    await page.request.get("toolchain/assets.json")
-  ).json();
-  expect(manifest).not.toHaveProperty(["bin/vfprintf.o.bin"]);
+  await expect(select).toHaveValue("c23");
+  await select.selectOption("gnu23");
+  await expect(select).toHaveValue("gnu23");
 });
 
-test("saved C23 settings fall back without losing code or preferences", async ({
+test("an unknown saved standard falls back without losing code or preferences", async ({
   page,
 }) => {
   await main(page);
   await source(page, "int main(void){return 17;}");
   await expect(page.locator(".saved")).toHaveText("Saved locally");
   for (const [from, to] of [
-    ["c23", "C17"],
-    ["gnu23", "GNU17"],
+    ["c2y", "C17"],
+    ["gnu23", "GNU23"],
   ]) {
     await page.evaluate(async (standard) => {
       await new Promise<void>((resolve, reject) => {
@@ -999,6 +1020,8 @@ test("saved C23 settings fall back without losing code or preferences", async ({
             const saved = current.result;
             saved.settings.standard = standard;
             saved.settings.theme = "light";
+            // Clover did not save this at the time.
+            delete saved.settings.themeFromSystem;
             store.put(saved, "current");
           };
           tx.oncomplete = () => {
@@ -1157,10 +1180,11 @@ test("Explorer menus target the checked group or a single unchecked file", async
     "Duplicate",
     "Copy path",
     "Download",
+    "Print or export…",
     "Save snapshot",
     "Delete",
   ]);
-  await expect(menu.locator("svg")).toHaveCount(11);
+  await expect(menu.locator("svg")).toHaveCount(12);
   await expect(menu.first()).toHaveCSS("height", "31px");
   await expect
     .poll(() =>
@@ -1347,10 +1371,7 @@ test.describe("touch Explorer", () => {
     await rows.last().getByRole("checkbox").tap();
     await page.getByLabel("Options for utils.h").tap();
     await page.getByRole("menuitem", { name: "Delete selected" }).tap();
-    await expect(page.getByRole("listitem")).toHaveText([
-      "main.c",
-      "utils.h",
-    ]);
+    await expect(page.getByRole("listitem")).toHaveText(["main.c", "utils.h"]);
   });
 });
 

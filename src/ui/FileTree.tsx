@@ -12,10 +12,13 @@ import type { Doc, Workspace } from "../model";
 import type { TreeRow } from "../explorer";
 import { basename, dirname, isInside } from "../paths";
 import { FileIcon, IconButton } from "./common";
+import { arrowDirection } from "./direction";
 import { Fold } from "./Fold";
 import { Rearrange } from "./Rearrange";
 import type { useFileSelection, useFileTree } from "./useFileTree";
+import { VisibleRows } from "./VisibleRows";
 import "./tree.css";
+import { t } from "../i18n/translate";
 
 type Dragged = { files: Doc[] } | { folder: string };
 export type ExplorerCommands = {
@@ -29,6 +32,11 @@ export type ExplorerCommands = {
 const rowKey = (row: TreeRow) =>
   row.type === "folder" ? row.path + "/" : row.doc.id;
 const indent = (depth: number) => ({ "--depth": depth }) as React.CSSProperties;
+const rowText = (row: TreeRow) => ({
+  text: basename(row.type === "folder" ? row.path : row.doc.name),
+  // As in tree.css.
+  indent: row.depth * 14,
+});
 
 export function FileTree({
   workspace: w,
@@ -103,30 +111,35 @@ export function FileTree({
         {...dropInto("")}
       >
         <button
+          title={w.name}
           onClick={() => tree.setOpen(!tree.open)}
           aria-expanded={tree.open}
         >
           {tree.open ? <ChevronDown /> : <ChevronRight />}
           <Folder />
-          {w.name}
+          <span>{w.name}</span>
         </button>
         {paste && (
-          <IconButton label="Paste files" textLabel="Paste" onClick={paste}>
+          <IconButton
+            label={t("Paste files")}
+            textLabel={t("Paste")}
+            onClick={paste}
+          >
             <ClipboardPaste />
           </IconButton>
         )}
         {switchWorkspace && (
           <IconButton
-            label="Switch workspace"
-            textLabel="Switch"
+            label={t("Switch workspace")}
+            textLabel={t("Switch")}
             onClick={switchWorkspace}
           >
             <Folders />
           </IconButton>
         )}
         <IconButton
-          label="Rename workspace"
-          textLabel="Rename"
+          label={t("Rename workspace")}
+          textLabel={t("Rename")}
           onClick={renameWorkspace}
         >
           <MoreHorizontal />
@@ -147,106 +160,109 @@ export function FileTree({
             className="file-list"
             order={tree.rows.map(rowKey).join("\n")}
           >
-            {tree.rows.map((row) => {
-              if (row.type === "folder") {
-                const { path } = row;
-                const name = basename(path);
+            <VisibleRows rows={tree.rows} rowKey={rowKey} rowText={rowText}>
+              {(row) => {
+                if (row.type === "folder") {
+                  const { path } = row;
+                  const name = basename(path);
+                  return (
+                    <div
+                      data-item={rowKey(row)}
+                      className={
+                        target === path
+                          ? "folder-row drop-target"
+                          : "folder-row"
+                      }
+                      style={indent(row.depth)}
+                      draggable
+                      onDragStart={(e) => drag(e, { folder: path })}
+                      onContextMenu={(e) => c.folderMenu(e, path)}
+                      {...dropInto(path)}
+                    >
+                      <button
+                        className="file-name"
+                        title={path}
+                        aria-expanded={row.open}
+                        onClick={() => tree.setFolder(path, !row.open)}
+                        onKeyDown={(e) => {
+                          const arrow = arrowDirection(e.key);
+                          if (e.key === "F2") c.renameFolder(path);
+                          else if (arrow)
+                            tree.setFolder(path, arrow === "forward");
+                          else return;
+                          e.preventDefault();
+                        }}
+                      >
+                        <span className="folder-arrow">
+                          {row.open ? <ChevronDown /> : <ChevronRight />}
+                        </span>
+                        {row.open ? <FolderOpen /> : <Folder />}
+                        <span>{name}</span>
+                      </button>
+                      <IconButton
+                        label={t("Options for {path}", { path })}
+                        textLabel={t("More")}
+                        onClick={(e) => c.folderMenu(e, path)}
+                      >
+                        <MoreHorizontal />
+                      </IconButton>
+                    </div>
+                  );
+                }
+                const f = row.doc;
                 return (
                   <div
-                    key={rowKey(row)}
                     data-item={rowKey(row)}
                     className={
-                      target === path ? "folder-row drop-target" : "folder-row"
+                      "file-row " + (w.active === f.id ? "current" : "")
                     }
                     style={indent(row.depth)}
                     draggable
-                    onDragStart={(e) => drag(e, { folder: path })}
-                    onContextMenu={(e) => c.folderMenu(e, path)}
-                    {...dropInto(path)}
+                    onDragStart={(e) => drag(e, { files: group(f) })}
+                    onContextMenu={(e) => fileMenu(e, group(f))}
+                    {...dropInto(dirname(f.name))}
                   >
+                    <label
+                      className="file-check"
+                      title={t("Select file · Shift+click for a range")}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={t("Select {name}", { name: f.name })}
+                        checked={checked.has(f.id)}
+                        onChange={(e) =>
+                          toggle(f.id, (e.nativeEvent as PointerEvent).shiftKey)
+                        }
+                      />
+                    </label>
                     <button
                       className="file-name"
-                      title={path}
-                      aria-expanded={row.open}
-                      onClick={() => tree.setFolder(path, !row.open)}
+                      title={f.name}
+                      onClick={(e) => {
+                        if (e.shiftKey || e.ctrlKey || e.metaKey)
+                          toggle(f.id, e.shiftKey);
+                        else open(f);
+                      }}
                       onKeyDown={(e) => {
-                        if (e.key === "F2") c.renameFolder(path);
-                        else if (e.key === "ArrowRight")
-                          tree.setFolder(path, true);
-                        else if (e.key === "ArrowLeft")
-                          tree.setFolder(path, false);
-                        else return;
+                        if (e.key !== "F2") return;
                         e.preventDefault();
+                        c.renameFile(f);
                       }}
                     >
-                      <span className="folder-arrow">
-                        {row.open ? <ChevronDown /> : <ChevronRight />}
-                      </span>
-                      {row.open ? <FolderOpen /> : <Folder />}
-                      <span>{name}</span>
+                      <FileIcon name={f.name} />
+                      <span>{basename(f.name)}</span>
                     </button>
                     <IconButton
-                      label={"Options for " + path}
-                      textLabel="More"
-                      onClick={(e) => c.folderMenu(e, path)}
+                      label={t("Options for {name}", { name: f.name })}
+                      textLabel={t("More")}
+                      onClick={(e) => fileMenu(e, group(f))}
                     >
                       <MoreHorizontal />
                     </IconButton>
                   </div>
                 );
-              }
-              const f = row.doc;
-              return (
-                <div
-                  key={rowKey(row)}
-                  data-item={rowKey(row)}
-                  className={"file-row " + (w.active === f.id ? "current" : "")}
-                  style={indent(row.depth)}
-                  draggable
-                  onDragStart={(e) => drag(e, { files: group(f) })}
-                  onContextMenu={(e) => fileMenu(e, group(f))}
-                  {...dropInto(dirname(f.name))}
-                >
-                  <label
-                    className="file-check"
-                    title="Select file · Shift+click for a range"
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label={"Select " + f.name}
-                      checked={checked.has(f.id)}
-                      onChange={(e) =>
-                        toggle(f.id, (e.nativeEvent as PointerEvent).shiftKey)
-                      }
-                    />
-                  </label>
-                  <button
-                    className="file-name"
-                    title={f.name}
-                    onClick={(e) => {
-                      if (e.shiftKey || e.ctrlKey || e.metaKey)
-                        toggle(f.id, e.shiftKey);
-                      else open(f);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "F2") return;
-                      e.preventDefault();
-                      c.renameFile(f);
-                    }}
-                  >
-                    <FileIcon name={f.name} />
-                    <span>{basename(f.name)}</span>
-                  </button>
-                  <IconButton
-                    label={"Options for " + f.name}
-                    textLabel="More"
-                    onClick={(e) => fileMenu(e, group(f))}
-                  >
-                    <MoreHorizontal />
-                  </IconButton>
-                </div>
-              );
-            })}
+              }}
+            </VisibleRows>
           </Rearrange>
         </Fold>
       </div>

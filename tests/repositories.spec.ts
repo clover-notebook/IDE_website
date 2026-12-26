@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FakeGitHub } from "./fakeGitHub";
 import { keysOnly } from "./keysOnly";
+import { openExamples } from "./examples";
 
 const main = "int main(void) { return 0; }\n";
 const editor = (page: Page) => page.locator(".cm-content").first();
@@ -46,7 +47,7 @@ async function start(page: Page, ...repositories: FakeGitHub[]) {
   page.on("pageerror", (error) => {
     throw error;
   });
-  await page.goto("./");
+  await openExamples(page);
 }
 async function engine() {
   const github = new FakeGitHub();
@@ -58,8 +59,15 @@ async function engine() {
 async function openPanel(page: Page) {
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: "Open GitHub repository…" }).click();
-  await expect(page.getByLabel("Find a repository")).toBeFocused();
+  await expect(page.locator(".github-panel :focus")).toBeVisible();
   return page.locator(".github-panel");
+}
+async function openLink(panel: Locator, link: string) {
+  const field = panel.getByLabel("Open a public repository by link");
+  if (!(await field.isVisible()))
+    await panel.getByRole("button", { name: "Advanced options" }).click();
+  await field.fill(link);
+  await field.press("Enter");
 }
 const section = (page: Page, name: "In Clover" | "On GitHub") =>
   page.getByRole("region", { name });
@@ -99,25 +107,34 @@ test("open a repository, edit it and commit", async ({ page }) => {
   await expect(changed).toContainText("main.c");
   const commit = page.getByRole("button", { name: "Commit 1 file to main" });
   await expect(commit).toBeDisabled();
-  await page.getByLabel("Commit message").fill("Explain main");
+  await page.getByLabel("Commit title").fill("Explain main");
   // Uncommitted work and what it is based on survive a reload together.
   await expect(page.getByText("Saved locally")).toBeVisible();
   await page.reload();
   await rail(page, "Commit").click();
   await expect(changed).toContainText("main.c");
-  await page.getByLabel("Commit message").fill("Explain main");
-  await page.getByLabel("Commit message").press("Control+Enter");
+  // Enter goes on to the description instead of committing.
+  await page.getByLabel("Commit title").fill("Explain main");
+  await page.getByLabel("Commit title").press("Enter");
+  const description = page.getByLabel("Commit description");
+  await expect(description).toBeFocused();
+  await description.fill("It returns 0.\nNothing else.");
+  await description.press("Control+Enter");
   await expect(
     page.getByText("No changes since the last commit."),
   ).toBeVisible();
   expect(github.list()["src/main.c"]).toBe("// edited\n" + main);
+  expect(github.messages.at(-1)).toBe(
+    "Explain main\n\nIt returns 0.\nNothing else.",
+  );
+  await expect(description).toHaveValue("");
   // Elsewhere this shortcut runs the program.
   await expect(page.getByText("Process exited")).toBeHidden();
 
   // Someone else saves first.
   await github.edit({ "README.md": "# Their engine\n" });
   await write(page, "// again\n" + main);
-  await page.getByLabel("Commit message").fill("Edit again");
+  await page.getByLabel("Commit title").fill("Edit again");
   await commit.click();
   await expect(page.getByRole("alert")).toContainText("README.md");
   expect(github.list()["src/main.c"]).toBe("// edited\n" + main);
@@ -215,7 +232,11 @@ test("opening can be cancelled, and never interrupts a running program", async (
     name: /^engine/,
   });
   await row.click();
-  await expect(panel.getByText("Opening ada/engine · 0 of 2")).toBeVisible();
+  await expect(panel.getByText("Opening ada/engine")).toBeVisible();
+  const files = panel.getByRole("progressbar", { name: "Files downloaded" });
+  await expect(files).toHaveAttribute("aria-valuetext", "0 of 2 files");
+  await expect(files).toContainText("[0/2]");
+  const picture = await files.getAttribute("data-design");
   await expect(row).toBeDisabled();
   await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(panel.getByText("Opening ada/engine")).toBeHidden();
@@ -229,7 +250,9 @@ test("opening can be cancelled, and never interrupts a running program", async (
     "#include <stdio.h>\nint main(void) { return getchar(); }\n",
   );
   await row.click();
-  await expect(panel.getByText("Opening ada/engine · 0 of 2")).toBeVisible();
+  await expect(files).toContainText("[0/2]");
+  // Every download shows another picture.
+  expect(await files.getAttribute("data-design")).not.toBe(picture);
   await page.keyboard.press("F8");
   await expect(page.getByLabel("Program input")).toBeVisible({
     timeout: 60_000,
@@ -256,23 +279,23 @@ test("a repository is left out of sync, and a second key can save it", async ({
 
   // The key for sync opens it too, but may not save it.
   const panel = await openPanel(page);
-  await panel.getByLabel("Find a repository").fill("ada/engine");
-  await panel.getByRole("button", { name: "Open ada/engine" }).click();
+  await openLink(panel, "ada/engine");
   await expect(file(page, "README.md")).toBeVisible();
   await write(page, "// mine\n" + main);
   await rail(page, "Commit").click();
-  await page.getByLabel("Commit message").fill("Try");
+  await page.getByLabel("Commit title").fill("Try");
   await page.getByRole("button", { name: "Commit 1 file to main" }).click();
   await expect(page.getByRole("alert")).toContainText("can't save");
   // Another key may save. Clover finds the one that fits.
   readable.token = "github_pat_engine";
   readable.canWrite = true;
   await openPanel(page);
+  await panel.getByRole("button", { name: "Advanced options" }).click();
   await panel.getByRole("button", { name: "Add another key" }).click();
   await addKey(page, readable.token);
   await expect(panel.getByLabel("Find a repository")).toBeVisible();
   await rail(page, "Commit").click();
-  await page.getByLabel("Commit message").fill("Try");
+  await page.getByLabel("Commit title").fill("Try");
   await page.getByRole("button", { name: "Commit 1 file to main" }).click();
   await expect(
     page.getByText("No changes since the last commit."),
@@ -295,21 +318,18 @@ test("a public repository opens from its link, and commits need a key", async ({
   const github = await engine();
   await start(page, github);
   const panel = await openPanel(page);
-  const link = panel.getByLabel("Find a repository");
-  await link.fill("https://github.com/ada/engine/blob/main/src/main.c");
-  await link.press("Enter");
+  await openLink(panel, "https://github.com/ada/engine/blob/main/src/main.c");
   await expect(panel.getByRole("alert")).toContainText("no public repository");
   github.isPrivate = false;
-  await panel
-    .getByRole("button", { name: "Open ada/engine Default branch" })
-    .click();
+  await expect(panel).toContainText("Clover opens the default branch.");
+  await panel.getByRole("button", { name: "Open", exact: true }).click();
   await expect(panel).toBeHidden();
   await expect(editor(page)).toContainText("int main(void)");
 
   await write(page, "// mine\n" + main);
   await rail(page, "Commit").click();
-  await page.getByLabel("Commit message").fill("Try");
-  await page.getByLabel("Commit message").press("Control+Enter");
+  await page.getByLabel("Commit title").fill("Try");
+  await page.getByLabel("Commit title").press("Control+Enter");
   await expect(page.getByRole("alert")).toContainText("Add a GitHub key");
   await page.getByRole("button", { name: "Connect GitHub" }).click();
   await panel.getByRole("button", { name: "Add a key" }).click();
@@ -318,12 +338,48 @@ test("a public repository opens from its link, and commits need a key", async ({
     "All your repositories",
   );
   await rail(page, "Commit").click();
-  await page.getByLabel("Commit message").fill("Try");
+  await page.getByLabel("Commit title").fill("Try");
   await page.getByRole("button", { name: "Commit 1 file to main" }).click();
   await expect(
     page.getByText("No changes since the last commit."),
   ).toBeVisible();
   expect(github.list()["src/main.c"]).toBe("// mine\n" + main);
+});
+
+test("a file that fails to download stops the opening", async ({ page }) => {
+  const github = await engine();
+  github.isPrivate = false;
+  await github.edit(
+    Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [`src/part${i}.c`, `int p${i};\n`]),
+    ),
+  );
+  await start(page, github);
+  let answerOthers = () => {};
+  const failureShown = new Promise<void>((done) => (answerOthers = done));
+  const answered: Promise<void>[] = [];
+  const files = /raw\.githubusercontent\.com/;
+  await page.route(files, async (route) => {
+    if (route.request().url().endsWith("/part19.c")) return route.abort();
+    const answer = failureShown.then(() => route.fallback());
+    answered.push(answer);
+    await answer;
+  });
+  const panel = await openPanel(page);
+  await openLink(panel, "ada/engine");
+  await expect(panel.getByRole("alert")).toContainText("can't be reached");
+  // The downloads that had already started arrive after the failure.
+  const late = page.waitForEvent("requestfinished");
+  answerOthers();
+  await late;
+  await Promise.all(answered);
+  await page.waitForLoadState("networkidle");
+  await expect(panel.getByText(/Opening ada\/engine/)).toBeHidden();
+  expect(answered.length).toBeLessThan(10);
+
+  await page.unroute(files);
+  await panel.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(editor(page)).toContainText("int main(void)");
 });
 
 test("a second click in the status bar closes what the first one opened", async ({
@@ -333,11 +389,10 @@ test("a second click in the status bar closes what the first one opened", async 
   github.isPrivate = false;
   await start(page, github);
   const panel = await openPanel(page);
-  await panel.getByLabel("Find a repository").fill("ada/engine");
-  await page.keyboard.press("Enter");
+  await openLink(panel, "ada/engine");
   await expect(editor(page)).toContainText("int main(void)");
   const branch = page.getByTitle("Changes to commit");
-  const message = page.getByLabel("Commit message");
+  const message = page.getByLabel("Commit title");
   const sidebar = page.getByRole("complementary");
   await branch.click();
   await expect(message).toBeVisible();
@@ -381,7 +436,8 @@ test("get changes from GitHub and solve a conflict in the editor", async ({
   // Different lines of one file are combined.
   await write(page, code("10", "4"));
   await github.edit({ "src/main.c": code("1", "40") });
-  await page.getByLabel("Commit message").fill("Mine");
+  const message = page.getByLabel("Commit title");
+  await message.fill("Mine");
   const commit = page.getByRole("button", { name: "Commit 1 file to main" });
   await commit.click();
   await expect(page.getByRole("alert")).toContainText("Get the changes first");
@@ -404,7 +460,7 @@ test("get changes from GitHub and solve a conflict in the editor", async ({
   await get.click();
   const conflicts = page.getByRole("list", { name: "Files with conflicts" });
   await expect(conflicts).toContainText("main.c");
-  await page.getByLabel("Commit message").fill("Solved");
+  await page.getByLabel("Commit title").fill("Solved");
   await expect(commit).toBeDisabled();
   await expect(page.getByText("Saved locally")).toBeVisible();
   await page.reload();
@@ -417,8 +473,96 @@ test("get changes from GitHub and solve a conflict in the editor", async ({
   await page.keyboard.press("Control+z");
   await expect(conflicts).toBeVisible();
   await page.getByRole("button", { name: "Keep both" }).click();
-  await page.getByLabel("Commit message").fill("Solved");
+  await page.getByLabel("Commit title").fill("Solved");
   await commit.click();
   await expect(page.getByText("No changes since")).toBeVisible();
   expect(github.list()["src/main.c"]).toBe("int a = 11;\n" + code("12", "40"));
+});
+
+test("create a branch, and switch without losing uncommitted work", async ({
+  page,
+}) => {
+  const github = await engine();
+  await github.edit({ "README.md": "# Faster engine\n" }, "faster");
+  await start(page, github);
+  const panel = await openPanel(page);
+  await panel.getByRole("button", { name: "Add a key" }).click();
+  await addKey(page, github.token);
+  await panel.getByRole("button", { name: /^engine/ }).click();
+  await expect(editor(page)).toContainText("int main(void)");
+  await rail(page, "Commit").click();
+  const branch = (name: string) =>
+    page.getByRole("button", { name: "Branch " + name, exact: true });
+  const branches = page.getByRole("group", { name: "Branches" });
+  const pick = async (from: string, to: string) => {
+    await branch(from).click();
+    await branches.getByTitle(to, { exact: true }).click();
+  };
+
+  // Without changes, the files are replaced at once.
+  await pick("main", "faster");
+  await expect(branch("faster")).toBeVisible();
+  await expect(branches).toBeHidden();
+  await expect(page.locator("footer")).toContainText("faster");
+
+  // A new branch takes the uncommitted work along.
+  await write(page, "// tuned\n" + main);
+  await branch("faster").click();
+  await page.getByRole("button", { name: "New branch…" }).click();
+  const create = page.getByRole("dialog", { name: "New branch" });
+  await expect(create).toContainText("Your uncommitted change comes along.");
+  const name = create.getByLabel("Name");
+  await expect(name).toHaveValue("my-branch");
+  await name.fill("faster");
+  await name.press("Enter");
+  await expect(create.getByRole("alert")).toContainText("already a branch");
+  await name.fill("tune main");
+  await expect(create).toContainText("Created as tune-main");
+  await name.press("Enter");
+  await expect(create).toBeHidden();
+  await page.getByLabel("Commit title").fill("Tune main");
+  await page
+    .getByRole("button", { name: "Commit 1 file to tune-main" })
+    .click();
+  await expect(
+    page.getByText("No changes since the last commit."),
+  ).toBeVisible();
+  expect(github.list("tune-main")["src/main.c"]).toBe("// tuned\n" + main);
+  expect(github.list("faster")["src/main.c"]).toBe(main);
+
+  // Leave uncommitted work on its branch.
+  await write(page, "// not done\n" + main);
+  await expect(page.getByRole("list", { name: "Changed files" })).toContainText(
+    "main.c",
+  );
+  await pick("tune-main", "main");
+  const ask = page.getByRole("dialog", { name: "Switch to main" });
+  await expect(ask.getByRole("listitem")).toHaveText("src/main.c");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(branch("tune-main")).toBeVisible();
+  await pick("tune-main", "main");
+  await ask.getByRole("button", { name: "Leave on tune-main" }).click();
+  await expect(branch("main")).toBeVisible();
+  await expect(editor(page)).not.toContainText("//");
+  await expect(
+    page.getByText("No changes since the last commit."),
+  ).toBeVisible();
+  await expect(page.getByText("Saved locally")).toBeVisible();
+  await page.reload();
+  await rail(page, "Commit").click();
+  await pick("main", "tune-main");
+  await expect(branch("tune-main")).toBeVisible();
+  await expect(editor(page)).toContainText("// not done");
+
+  // Bring it along to a branch that is not in Clover yet.
+  await pick("tune-main", "faster");
+  await page.getByRole("button", { name: "Bring to faster" }).click();
+  await expect(branch("faster")).toBeVisible();
+  await expect(editor(page)).toContainText("// not done");
+  await expect(
+    page.getByRole("button", { name: "Commit 1 file to faster" }),
+  ).toBeVisible();
+  await rail(page, "GitHub").click();
+  await expect(section(page, "In Clover")).toContainText("ada · main");
+  await expect(section(page, "In Clover")).toContainText("ada · faster");
 });

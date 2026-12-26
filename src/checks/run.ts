@@ -1,10 +1,14 @@
 // Compiles and runs check files, independently of the browser. The caller
 // supplies the compiler and the machine that executes the program.
 import { headerLimit, limitOf } from "../webLimits.ts";
+import type { Language } from "../language.ts";
+import { cHeader } from "../cppHeaders.ts";
+import type { CppStandard } from "../model.ts";
 import type { Picture, Sound } from "../media.ts";
 import type { Answer, Event, Source } from "../runtime/protocol.ts";
 import {
   checkProgram,
+  checksIn,
   parseChecks,
   type Check,
   type CheckFile,
@@ -22,6 +26,8 @@ export type Machine = {
   compile: (
     code: string,
     files: Source[],
+    language: Language,
+    standard?: CppStandard,
   ) => Promise<{ bytes?: Uint8Array<ArrayBuffer>; text: string }>;
   // Resolves once the program ends. `answer` replies to input and frames.
   execute: (
@@ -199,12 +205,18 @@ export async function checkLibrary(
   source: string,
   support: Support,
   machine: Machine,
+  language: Language = "c",
+  c23 = false,
 ): Promise<Result[]> {
-  const file: CheckFile = parseChecks(source);
+  // <cstdio> has the checks of <stdio.h>.
+  const file: CheckFile = parseChecks(
+    source.replace(`<${cHeader(header)}>`, `<${header}>`),
+  );
+  const selected = checksIn(file, c23);
   const results = new Map<Check, Result>();
   const record = (check: Check, detail?: string) => {
     const { title, names } = check;
-    const limit = limitOf(header, names);
+    const limit = limitOf(header, names, language, c23);
     results.set(
       check,
       detail === undefined
@@ -215,10 +227,15 @@ export async function checkLibrary(
     );
   };
   const compile = (checks: Check[]) =>
-    machine.compile(checkProgram(file, checks), [
-      { path: "check.h", content: support.header },
-      { path: "clover_check_main.c", content: support.main },
-    ]);
+    machine.compile(
+      checkProgram(file, checks, language),
+      [
+        { path: "check.h", content: support.header },
+        { path: "clover_check_main.c", content: support.main },
+      ],
+      language,
+      checks[0]?.expected.standard,
+    );
   // One missing function stops the whole build. Split the checks until only
   // the ones that cannot be built are left.
   const build = async (checks: Check[], whole = false): Promise<void> => {
@@ -238,15 +255,19 @@ export async function checkLibrary(
     await build(checks.slice(0, middle));
     await build(checks.slice(middle));
   };
-  if (headerLimit(header)) await build(file.checks, true);
+  if (headerLimit(header, language, c23)) await build(selected, true);
   else {
     // Known gaps would break the shared build, so each one gets its own.
-    const limited = file.checks.filter((c) => limitOf(header, c.names));
-    await build(
-      file.checks.filter((c) => !limited.includes(c)),
-      true,
+    const limited = selected.filter((c) =>
+      limitOf(header, c.names, language, c23),
     );
+    const others = selected.filter((c) => !limited.includes(c));
+    for (const standard of new Set(others.map((c) => c.expected.standard)))
+      await build(
+        others.filter((c) => c.expected.standard === standard),
+        true,
+      );
     for (const check of limited) await build([check]);
   }
-  return file.checks.map((check) => results.get(check)!);
+  return selected.map((check) => results.get(check)!);
 }

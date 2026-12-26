@@ -1,23 +1,38 @@
-// Downloads the third-party C libraries into libraries/ before a build. They
-// are kept in their own repository. To add or update one, follow the README
-// there, then change the commit and the checksum here.
+// Downloads the C libraries into libraries/ before a build. The third-party
+// ones and those written for Clover Notebook each have a repository. To add or
+// update one, follow the README there, then change the commit and the checksum
+// here.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-const commit =
-  "4bf55f3d1d0d6de638d346057f960e5b275d336b3ba54c62f65b8ed98d6fdd27";
-// SHA-256 of libraries.json, which lists the checksum of every other file.
-const listHash =
-  "da8131ff20c2064067afc0a8515d4c575dbf679f96aaadec85f8cfbd4647de2e";
-const address = `https://raw.githubusercontent.com/clover-notebook/web-ide-libraries/${commit}/`;
+// listHash is the SHA-256 of libraries.json, which lists the checksum of every
+// other file.
+const repositories = [
+  {
+    name: "web-ide-libraries",
+    commit: "18328c3226e16ececb13d4ae02e130c62d0d75c5d057fae4812cb7e91fdb7b0f",
+    listHash:
+      "73820dca6ca63e4997a28ecfec554223fc26b73f2edad4fe95d34c4e43ddd85b",
+    folder: "",
+  },
+  // plot.h and the others that people can also use outside Clover Notebook.
+  // Never change them here: programs must find the same files everywhere.
+  {
+    name: "clover-libraries",
+    commit: "ac88cc9ff3f6626b8418ce3b9addffa9431ea5d51c4eb967d0617bc5d88f6e18",
+    listHash:
+      "3a9d58590041ca208905b60be2bb0da688a334f3121ce54eb8ede3eed6217c3e",
+    folder: "clover/",
+  },
+];
 export const libraryFile = (path) => "libraries/" + path;
 
 const matches = (bytes, hash) =>
   createHash("sha256").update(bytes).digest("hex") === hash;
 
-async function fetchFile(path, hash) {
-  const response = await fetch(address + path, {
+async function fetchFile(address, hash) {
+  const response = await fetch(address, {
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw Error(`HTTP ${response.status}`);
@@ -27,8 +42,9 @@ async function fetchFile(path, hash) {
 }
 
 // Returns the file. Only a missing, old or changed one is downloaded.
-async function prepareFile(path, hash) {
-  const target = libraryFile(path);
+async function prepareFile({ name, commit, folder }, path, hash) {
+  const target = libraryFile(folder + path);
+  const address = `https://raw.githubusercontent.com/clover-notebook/${name}/${commit}/${path}`;
   try {
     const existing = readFileSync(target);
     if (matches(existing, hash)) return existing;
@@ -38,10 +54,12 @@ async function prepareFile(path, hash) {
   let bytes;
   try {
     // A second try covers a short network problem.
-    bytes = await fetchFile(path, hash).catch(() => fetchFile(path, hash));
+    bytes = await fetchFile(address, hash).catch(() =>
+      fetchFile(address, hash),
+    );
   } catch (cause) {
     throw Error(
-      `Could not download ${address + path}. Check your connection and try again. ${cause.message}`,
+      `Could not download ${address}. Check your connection and try again. ${cause.message}`,
       { cause },
     );
   }
@@ -54,12 +72,18 @@ async function prepareFile(path, hash) {
 }
 
 export async function prepareSources() {
-  const list = JSON.parse(await prepareFile("libraries.json", listHash));
   await Promise.all(
-    Object.entries(list).flatMap(([folder, { files }]) =>
-      Object.entries(files).map(([file, hash]) =>
-        prepareFile(`${folder}/${file}`, hash),
-      ),
-    ),
+    repositories.map(async (repository) => {
+      const list = JSON.parse(
+        await prepareFile(repository, "libraries.json", repository.listHash),
+      );
+      await Promise.all(
+        Object.entries(list).flatMap(([folder, { files }]) =>
+          Object.entries(files).map(([file, hash]) =>
+            prepareFile(repository, `${folder}/${file}`, hash),
+          ),
+        ),
+      );
+    }),
   );
 }

@@ -1,3 +1,4 @@
+import { openExamples } from "./examples";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -39,7 +40,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => {
     throw error;
   });
-  await page.goto("./");
+  await openExamples(page);
   await expect(page.locator(".plot canvas")).toBeVisible();
 });
 
@@ -231,7 +232,7 @@ test("a project map follows header prototypes to a unique definition in another 
   );
   await show(page);
   await expect(button(page, "Prototype triple")).toBeVisible();
-  await page.getByRole("checkbox", { name: "All C files" }).check();
+  await page.getByRole("checkbox", { name: "All source files" }).check();
   await button(page, "Function triple").click();
   await expect(details(page)).toContainText("int triple(int x)");
   await expect(details(page)).toContainText("Converts items to points.");
@@ -256,7 +257,7 @@ test("a C++ project follows a qualified call from a header to the implementation
   );
   await show(page);
   await expect(button(page, "Prototype score::scale")).toBeVisible();
-  await page.getByRole("checkbox", { name: "All C++ files" }).check();
+  await page.getByRole("checkbox", { name: "All source files" }).check();
   await button(page, "Function score::scale").click();
   await expect(details(page)).toContainText("n ← 7");
   await details(page).getByTitle("Open in editor").click();

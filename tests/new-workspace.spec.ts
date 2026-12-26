@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { skipSetup } from "./examples";
 
 test("start an empty workspace, keep it after a reload and switch back", async ({
   page,
@@ -22,12 +23,15 @@ test("start an empty workspace, keep it after a reload and switch back", async (
   await page.getByRole("button", { name: "New file", exact: true }).click();
   await dialog.getByRole("textbox").fill("src/main.c");
   await page.keyboard.press("Enter");
+  await skipSetup(page);
   await expect(page.locator(".tab.current")).toContainText("main.c");
   await expect(page.locator(".saved")).toContainText("Saved locally");
 
   await page.reload();
   await expect(root).toContainText("Chess engine");
-  await expect(page.locator(".file-row")).toHaveCount(1);
+  // Folders are closed whenever a workspace opens.
+  await expect(page.locator(".folder-row")).toHaveCount(1);
+  await expect(page.locator(".file-row")).toHaveCount(0);
   await page.getByRole("button", { name: "Switch workspace" }).click();
   await dialog.getByRole("button", { name: /My workspace ·/ }).click();
   await expect(page.locator(".file-row")).toHaveCount(3);

@@ -15,9 +15,11 @@ import {
 } from "lucide-react";
 import { isCsv } from "../csv";
 import { isImage } from "../images";
+import { isCppSource, isHeader, isNotebook } from "../language";
 import { BrandMark, LetterMark } from "./Brand";
 import { SmoothHeight } from "./Rearrange";
 import { dialogIn, dialogOut } from "./motion";
+import { keyNames, t } from "../i18n/translate";
 // Short captions replace icons without changing accessible names or tooltips.
 export const TextOnly = createContext(false);
 
@@ -45,16 +47,30 @@ export function IconButton({
 }
 export function FileIcon({ name }: { name: string }) {
   if (useContext(TextOnly)) return null;
-  if (name.endsWith(".ccnb"))
+  if (isNotebook(name))
     return (
-      <span className="file-mark">
+      <span className="file-mark" aria-hidden="true">
         <BrandMark small />
+        {name.endsWith(".cppcnb") && <small>++</small>}
       </span>
     );
   if (name.endsWith(".c"))
     return (
       <span className="file-mark c-logo">
         <LetterMark />
+      </span>
+    );
+  if (isCppSource(name))
+    return (
+      <span className="file-mark c-logo" aria-hidden="true">
+        <LetterMark />
+        <small>++</small>
+      </span>
+    );
+  if (isHeader(name) && !name.endsWith(".h"))
+    return (
+      <span className="file-letter h-logo" aria-hidden="true">
+        H<small>++</small>
       </span>
     );
   if (name.endsWith(".h")) return <span className="file-letter h-logo">H</span>;
@@ -109,7 +125,7 @@ export function Modal({
         <header>
           <h2>{title}</h2>
           {tools}
-          <IconButton label="Close" onClick={close}>
+          <IconButton label={t("Close")} onClick={close}>
             <X />
           </IconButton>
         </header>
@@ -138,5 +154,5 @@ export function download(name: string, data: string | Blob | Uint8Array) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 export function keyHint(key: string) {
-  return <kbd>{key}</kbd>;
+  return <kbd>{keyNames(key)}</kbd>;
 }

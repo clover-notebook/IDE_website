@@ -16,14 +16,31 @@ import {
   Sigma,
   TriangleAlert,
 } from "lucide-react";
-import { catalog, groups, included, includeLine, type Entry } from "../catalog";
+import {
+  catalogOf,
+  groups,
+  included,
+  includeLine,
+  type Entry,
+} from "../catalog";
+import { cHeader } from "../cppHeaders";
 import { documentation } from "../documentation";
+import { languageOf, type Language } from "../language";
 import type { Doc } from "../model";
+import { isCSource } from "../workspace";
 import { TextOnly } from "./common";
 import { Fold } from "./Fold";
+import { LanguageSwitch } from "./LanguageSwitch";
+import {
+  matchesLibrary,
+  UserLibrarySection,
+  type UserLibraryCommands,
+} from "./UserLibraries";
 import "./libraries.css";
+import { t } from "../i18n/translate";
 
 const icons = {
+  "Standard C++": FileCode2,
   "Standard C": FileCode2,
   "Data & formats": Database,
   "Data science": ChartNoAxesCombined,
@@ -41,9 +58,9 @@ function DocumentationLinks({ entry }: { entry: Entry }) {
           href={url}
           target="_blank"
           rel="noreferrer"
-          title={`${entry.name}: ${label} (${new URL(url).hostname})`}
+          title={`${entry.name}: ${t(label)} (${new URL(url).hostname})`}
         >
-          {label}
+          {t(label)}
           <ExternalLink aria-hidden />
         </a>
       ))}
@@ -53,14 +70,21 @@ function DocumentationLinks({ entry }: { entry: Entry }) {
 
 export function Libraries({
   file,
+  files,
+  c23,
+  own,
   insert,
   example,
   check,
 }: {
   file?: Doc;
+  files: Doc[];
+  // Whether C programs are in C23, which has more
+  c23: boolean;
+  own: UserLibraryCommands;
   insert: (header: string) => void;
   example: (name: string, source: string) => void;
-  check: (header?: string) => void;
+  check: (language: Language, header?: string) => void;
 }) {
   const textOnly = useContext(TextOnly);
   const [query, search] = useState("");
@@ -68,6 +92,14 @@ export function Libraries({
   const [expanded, setExpanded] = useState<readonly string[]>([]);
   const [searchExpanded, setSearchExpanded] =
     useState<readonly string[]>(groups);
+  // The language of the open file, until the user chooses the other one
+  const [choice, choose] = useState<{ file?: string; language: Language }>();
+  const language =
+    choice && choice.file === file?.id
+      ? choice.language
+      : file
+        ? languageOf(file, files)
+        : "c";
   const headers = useMemo(() => included(file), [file]);
   const words = query
     .trim()
@@ -77,12 +109,14 @@ export function Libraries({
     .filter(Boolean);
   const openGroups = words.length ? searchExpanded : expanded;
   const setOpenGroups = words.length ? setSearchExpanded : setExpanded;
-  const matches = catalog.filter((e) => {
+  const matches = catalogOf(language, c23).filter((e) => {
     const haystack = [
       e.header,
       e.name,
       e.group,
+      t(e.group),
       e.description,
+      t(e.description),
       e.keywords,
       e.edition,
       e.sample?.example,
@@ -91,15 +125,15 @@ export function Libraries({
       .toLowerCase();
     return words.every((w) => haystack.includes(w));
   });
-  const canInsert = !!(file?.cells || file?.name.match(/\.[ch]$/));
+  const canInsert = !!file && isCSource(file);
   return (
     <div className="catalog">
       <label className="catalog-search">
         <Search />
         <input
           type="search"
-          aria-label="Search libraries"
-          placeholder="Header or function"
+          aria-label={t("Search libraries")}
+          placeholder={t("Header or function")}
           value={query}
           onChange={(e) => {
             search(e.target.value);
@@ -108,11 +142,26 @@ export function Libraries({
           }}
         />
       </label>
-      <button className="border catalog-check" onClick={() => check()}>
-        <ListChecks />
-        Check libraries
-      </button>
+      <div className="catalog-options">
+        <button className="border" onClick={() => check(language)}>
+          <ListChecks />
+          {t("Check libraries")}
+        </button>
+        <LanguageSwitch
+          label={t("Language of the examples and checks")}
+          value={language}
+          change={(next) => choose({ file: file?.id, language: next })}
+        />
+      </div>
       <div className="catalog-list">
+        <UserLibrarySection
+          commands={own}
+          words={words}
+          included={headers}
+          canInsert={canInsert}
+          insert={insert}
+          example={example}
+        />
         {groups.map((group) => {
           const entries = matches.filter((e) => e.group === group);
           if (!entries.length) return null;
@@ -132,11 +181,11 @@ export function Libraries({
                 }
               >
                 <Icon />
-                {group}
+                {t(group)}
                 <small>{entries.length}</small>
                 {textOnly ? (
                   <small className="group-action">
-                    {open ? "Hide" : "Show"}
+                    {open ? t("Hide") : t("Show")}
                   </small>
                 ) : open ? (
                   <ChevronDown />
@@ -146,7 +195,9 @@ export function Libraries({
               </button>
               <Fold open={open}>
                 {entries.map((e) => {
-                  const added = headers.has(e.header),
+                  const added =
+                      headers.has(e.header) ||
+                      headers.has(cHeader(e.header) ?? ""),
                     selected = active === e.header;
                   return (
                     <div
@@ -161,40 +212,45 @@ export function Libraries({
                         data-unavailable={!!e.blocked || undefined}
                         aria-expanded={selected}
                         onClick={() => expand(selected ? "" : e.header)}
-                        title={e.description}
+                        title={t(e.description)}
                       >
                         <span>{e.name}</span>
                         {e.blocked ? (
-                          <small className="unavailable">Unavailable</small>
+                          <small className="unavailable">
+                            {t("Unavailable")}
+                          </small>
                         ) : e.limits?.length ? (
-                          <small className="warning">Partial</small>
+                          <small className="warning">{t("Partial")}</small>
                         ) : null}
                         {added ? (
                           textOnly ? (
-                            <small className="mint">Included</small>
+                            <small className="mint">{t("Included")}</small>
                           ) : (
-                            <Check aria-label="Included" className="mint" />
+                            <Check
+                              aria-label={t("Included")}
+                              className="mint"
+                            />
                           )
                         ) : e.blocked ? null : e.edition ? (
                           <small>{e.edition}</small>
                         ) : e.note && !e.limits?.length ? (
-                          <small>Subset</small>
+                          <small>{t("Subset")}</small>
                         ) : null}
                       </button>
                       <Fold open={selected} className="catalog-detail">
                         <code>{includeLine(e.header)}</code>
-                        <p>{e.description}</p>
+                        <p>{t(e.description)}</p>
                         {e.edition && (
                           <p className="catalog-symbols">{e.keywords}</p>
                         )}
                         {e.blocked && (
-                          <p className="unavailable">{e.blocked}</p>
+                          <p className="unavailable">{t(e.blocked)}</p>
                         )}
                         {e.limits?.map((limit) => (
                           <p className="warning" key={limit.reason}>
                             <TriangleAlert />
                             <code>{limit.names!.join(", ")}</code>{" "}
-                            {limit.reason}
+                            {t(limit.reason)}
                           </p>
                         ))}
                         {!e.blocked && (
@@ -204,13 +260,13 @@ export function Libraries({
                               disabled={added || !canInsert}
                               title={
                                 !canInsert
-                                  ? "Open a C file, header or notebook"
+                                  ? t("Open a code file, header or notebook")
                                   : undefined
                               }
                               onClick={() => insert(e.header)}
                             >
                               {added ? <Check /> : <Plus />}
-                              {added ? "Included" : "Add include"}
+                              {added ? t("Included") : t("Add include")}
                             </button>
                             {e.sample && (
                               <button
@@ -219,14 +275,14 @@ export function Libraries({
                                   example(e.sample!.file, e.sample!.example)
                                 }
                               >
-                                Open example
+                                {t("Open example")}
                               </button>
                             )}
                             <button
                               className="link"
-                              onClick={() => check(e.header)}
+                              onClick={() => check(language, e.header)}
                             >
-                              Check
+                              {t("Check")}
                             </button>
                           </div>
                         )}
@@ -239,14 +295,15 @@ export function Libraries({
             </section>
           );
         })}
-        {!matches.length && (
-          <div className="catalog-empty">
-            No matching libraries.
-            <button className="link" onClick={() => search("")}>
-              Clear search
-            </button>
-          </div>
-        )}
+        {!matches.length &&
+          !own.list.some((library) => matchesLibrary(library, words)) && (
+            <div className="catalog-empty">
+              {t("No matching libraries.")}
+              <button className="link" onClick={() => search("")}>
+                {t("Clear search")}
+              </button>
+            </div>
+          )}
       </div>
     </div>
   );

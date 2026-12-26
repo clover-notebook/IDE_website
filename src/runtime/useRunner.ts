@@ -1,5 +1,6 @@
 import {
   actions,
+  cellLabel,
   resolveAction,
   alternativeTargets,
   type Action,
@@ -16,6 +17,8 @@ import {
   type NeededFile,
 } from "../editor/linker";
 import { explainFormats } from "../editor/format";
+import { liveCheck, type LiveCheck } from "../editor/liveCheck";
+import type { Look } from "../editor/clangSymbols";
 import { completionSource } from "../editor/completion";
 import { instrument } from "./instrument";
 import { playback, type Playback } from "./recording";
@@ -41,11 +44,29 @@ import {
 import type { Chart } from "../charts";
 import type { Picture, Sound } from "../media";
 import { fileBytes } from "../contents";
+import {
+  isHeader,
+  isSource,
+  languageNames,
+  languageOf,
+  type Language,
+} from "../language";
 import { basename } from "../paths";
-import { isRunnable, programPath } from "../workspace";
+import { isRunnable, programPath, inLanguage } from "../workspace";
 import type { NoticeKind, Notify } from "../notice";
-import { planNotebook, prefixEnd, type Problem, type Step } from "../notebook";
+import {
+  cellIndex,
+  explainCells,
+  planNotebook,
+  prefixEnd,
+  type Problem,
+  type Step,
+} from "../notebook";
 import { download } from "../ui/common";
+import { projectOptions } from "../project/projectOptions";
+import type { UserLibrary } from "../userLibraries/library";
+import { librariesFor, trialName, trialProgram } from "../userLibraries/use";
+import { explainMissingHeaders } from "../userLibraries/missing";
 import type { Paste } from "./paste";
 import {
   err,
@@ -57,7 +78,12 @@ import {
   type Controls,
   type Frame,
   type Trace,
+  type TrialBuild,
+  type Looked,
+  type CheckQuery,
+  type LookQuery,
 } from "./protocol";
+import { msg, plural, t, translateMessage } from "../i18n/translate.ts";
 
 export type Panel =
   | "Terminal"
@@ -74,14 +100,32 @@ export type Entry = {
   kind: "cmd" | "info" | "error" | "out" | "ok" | "in";
   text: string;
 };
+export type WantedRun = [file: Doc, selected?: number, action?: Action];
 type Phase = "Idle" | "Loading" | "Compiling" | "Running" | "Waiting for input";
 type Update = Dispatch<SetStateAction<Workspace>>;
-type Session = { steps: Step[]; traces: Trace[] };
+type Session = { steps: Step[]; traces: Trace[]; language: Language };
+const phases: Record<Exclude<Phase, "Loading">, string> = {
+  Idle: msg("Idle"),
+  Compiling: msg("Compiling"),
+  Running: msg("Running"),
+  "Waiting for input": msg("Waiting for input"),
+};
+
+const inUserLanguage = (problems: Problem[]) =>
+  problems.map((problem) => ({
+    ...problem,
+    message: translateMessage(problem.message),
+  }));
+
 export function useRunner(
   workspace: Workspace,
   setWorkspace: Update,
   s: Settings,
   notify: Notify,
+  // Those that the user added.
+  libraries: UserLibrary[],
+  // Asked before untrusted code would run, with what the user wanted to run.
+  askTrust: (wanted: WantedRun) => void,
 ) {
   // Object spread preserves this runner's marker across stale edits.
   // Structured clones, exports and a fresh runner all start a new session.
@@ -128,9 +172,13 @@ export function useRunner(
   // Sessions outlive editor tab switches, but never enter autosave or exports.
   const [sessions, setSessions] = useState(new Map<string, Session>());
   useEffect(() => {
-    const ids = new Set(workspace.files.map((file) => file.id));
-    if ([...sessions.keys()].some((id) => !ids.has(id)))
-      setSessions(new Map([...sessions].filter(([id]) => ids.has(id))));
+    // A notebook that got the other language with its name starts over.
+    const kept = [...sessions].filter(([id, { language }]) =>
+      workspace.files.some(
+        (file) => file.id === id && languageOf(file) === language,
+      ),
+    );
+    if (kept.length < sessions.size) setSessions(new Map(kept));
   }, [workspace.files, sessions]);
   const revision = useRef(0);
   const pendingLimit = useRef(s.limit);
@@ -154,11 +202,64 @@ export function useRunner(
       { type: "module" },
     ));
   }
+  const base = () => new URL("./toolchain/", document.baseURI).href;
+  // Adds what the project sets, and the libraries that the program includes.
+  const inProject = (build: Build): Build => {
+    const { include, defines } = projectOptions(
+      workspace.files,
+      build.fileName,
+    );
+    return {
+      ...build,
+      include,
+      defines,
+      libraries: librariesFor(
+        libraries,
+        [...build.files, { path: build.fileName, content: build.code }],
+        [build.fileName, ...build.files.map((f) => f.path).filter(isSource)],
+        include,
+      ),
+    };
+  };
+  // Compiles a library without running anything. Returns the errors, or nothing if
+  // the compiler was stopped meanwhile.
+  function tryLibrary(library: UserLibrary) {
+    const { port1, port2 } = new MessageChannel();
+    const query: TrialBuild = {
+      base: base(),
+      settings: { ...s, strictness: "relaxed" },
+      code: trialProgram(library),
+      fileName: trialName(library),
+      files: [],
+      libraries: librariesFor(
+        // This one first, whatever headers the others have.
+        [library, ...libraries.filter((other) => other !== library)],
+        [{ path: trialName(library), content: trialProgram(library) }],
+        [trialName(library)],
+      ),
+      trial: { reply: port2 },
+    };
+    return new Promise<string | undefined>((resolve) => {
+      const timer = window.setTimeout(() => finish(undefined), 120_000);
+      function finish(errors?: string) {
+        clearTimeout(timer);
+        port1.close();
+        resolve(errors);
+      }
+      port1.onmessage = ({ data }: MessageEvent<Compiled>) => {
+        if (data.type === "failed") finish(translateMessage(data.message));
+        else if (data.type === "compiled")
+          finish(data.bytes ? "" : data.text || t("It does not compile."));
+      };
+      getCompiler().postMessage(query, [port2]);
+    });
+  }
   async function complete(
     file: Doc,
     index: number,
     source: string,
     offset: number,
+    kind: CompletionQuery["completion"]["kind"] = "names",
   ): Promise<string> {
     if (running.current) return "";
     try {
@@ -171,15 +272,24 @@ export function useRunner(
       );
       const worker = getCompiler();
       const { port1, port2 } = new MessageChannel();
-      const query: CompletionQuery = {
-        base: new URL("./toolchain/", document.baseURI).href,
+      const program = inProject({
+        base: base(),
         settings: s,
         code,
         fileName: programPath(file),
         files: workspace.files
-          .filter((f) => f.id !== file.id && f.name.endsWith(".h"))
+          .filter((f) => f.id !== file.id && isHeader(f.name))
           .map((f) => ({ path: f.name, content: f.source })),
-        completion: { line, column, reply: port2 },
+      });
+      const query: CompletionQuery = {
+        ...program,
+        completion: {
+          line,
+          column,
+          language: languageOf(file, workspace.files),
+          kind,
+          reply: port2,
+        },
       };
       return await new Promise<string>((resolve) => {
         const timer = window.setTimeout(() => finish(""), 15000);
@@ -194,6 +304,75 @@ export function useRunner(
     } catch {
       return "";
     }
+  }
+  // The mistakes in a file, or in the program that a header belongs to. Returns
+  // nothing if something more important came first.
+  async function check(file: Doc): Promise<Problem[] | undefined> {
+    if (running.current) return;
+    let program: LiveCheck | undefined;
+    try {
+      program = liveCheck(file, workspace.files, sessions.get(file.id)?.steps);
+    } catch {
+      return;
+    }
+    if (!program) return [];
+    const { root, code, fileName, language, alone, place } = program;
+    const { port1, port2 } = new MessageChannel();
+    const query: CheckQuery = {
+      ...inProject({
+        base: base(),
+        settings: s,
+        code,
+        fileName,
+        notebook: !!root.cells,
+        files: workspace.files
+          .filter(
+            (f) =>
+              f.id !== root.id &&
+              (isHeader(f.name) || (s.project && isSource(f.name))),
+          )
+          .map((f) => ({ path: f.name, content: f.source })),
+      }),
+      check: { language, header: alone, reply: port2 },
+    };
+    getCompiler().postMessage(query, [port2]);
+    const found = await new Promise<Problem[] | undefined>((resolve) => {
+      const timer = window.setTimeout(() => finish(), 120_000);
+      function finish(problems?: Problem[]) {
+        clearTimeout(timer);
+        port1.close();
+        resolve(problems);
+      }
+      port1.onmessage = ({ data }) => finish(data || undefined);
+    });
+    return found && explained(place(found), root);
+  }
+  const explained = (problems: Problem[], root: Doc) =>
+    explainMissingHeaders(
+      explainCells(explainFormats(problems, root, workspace.files)),
+      workspace,
+    );
+  async function understand({ language, only, ...program }: Look) {
+    if (running.current) throw Error(t("Wait for the current run to finish."));
+    const { port1, port2 } = new MessageChannel();
+    const query: LookQuery = {
+      ...inProject({ base: base(), settings: s, ...program }),
+      look: { language, only, reply: port2 },
+    };
+    getCompiler().postMessage(query, [port2]);
+    return new Promise<string>((resolve, reject) => {
+      const timer = window.setTimeout(
+        () => finish({ error: t("The compiler did not answer. Try again.") }),
+        60_000,
+      );
+      function finish(answer: Looked) {
+        clearTimeout(timer);
+        port1.close();
+        if ("text" in answer) resolve(answer.text);
+        else reject(Error(translateMessage(answer.error)));
+      }
+      port1.onmessage = ({ data }: MessageEvent<Looked>) => finish(data);
+    });
   }
   function append(text: string, kind: Entry["kind"] = "out") {
     setLog((prev) => {
@@ -219,7 +398,7 @@ export function useRunner(
     setFocus("");
     ticket.current = undefined;
   }
-  function stop(reason = "Stopped", kind: NoticeKind = "hint") {
+  function stop(reason = t("Stopped"), kind: NoticeKind = "hint") {
     if (!running.current) return;
     if (!executor.current) {
       compiler.current?.terminate();
@@ -234,7 +413,7 @@ export function useRunner(
     clearTimeout(timeout.current);
     if (limit)
       timeout.current = window.setTimeout(
-        () => stop(`Time limit reached (${limit}s)`, "error"),
+        () => stop(t("Time limit reached ({limit}s)", { limit }), "error"),
         limit * 1000,
       );
   }
@@ -291,7 +470,7 @@ export function useRunner(
       return next;
     });
   }
-  function restart(file: Doc, mode?: ExecutionMode) {
+  function restart(file: Doc, mode?: ExecutionMode, language?: Language) {
     if (!file.cells || running.current) return;
     forget(file.id);
     watches.clear(file.id);
@@ -300,7 +479,7 @@ export function useRunner(
       files: w.files.map((f) =>
         f.id === file.id && f.cells
           ? {
-              ...f,
+              ...(language ? inLanguage(w, f, language) : f),
               executionMode: mode ?? f.executionMode,
               cells: f.cells.map(staleCell),
             }
@@ -309,9 +488,13 @@ export function useRunner(
     }));
     if (owner === file.id) setProblems([]);
     notify(
-      mode
-        ? "Execution mode changed. Started a fresh session."
-        : "Notebook session restarted",
+      language
+        ? t("This notebook is in {language} now. Started a fresh session.", {
+            language: languageNames[language],
+          })
+        : mode
+          ? t("Execution mode changed. Started a fresh session.")
+          : t("Notebook session restarted"),
     );
   }
   function run(file: Doc, selected?: number, action: Action = "run") {
@@ -319,8 +502,15 @@ export function useRunner(
     const builtRevision = revision.current;
     const notebook = file.cells;
     if (!isRunnable(file))
-      return notify("Open a .c file or a notebook to run.", "hint");
+      return notify(t("Open a C or C++ file, or a notebook, to run."), "hint");
+    // Every way to run something passes here. Building alone runs nothing.
+    if (workspace.untrusted && action !== "check" && action !== "wasm")
+      return askTrust([file, selected, action]);
     const ordered = file.executionMode === "top-to-bottom";
+    // "Run through this cell" is ordered, but Free mode continues from there.
+    const livesOn =
+      workspace.files.find((f) => f.id === file.id)?.executionMode !==
+      "top-to-bottom";
     const chosen = selection?.target === file.id ? selection : undefined;
     if (
       chosen &&
@@ -328,10 +518,14 @@ export function useRunner(
     ) {
       show("Problems");
       return notify(
-        "A selected source was removed. Reset the file selection in Problems.",
+        t(
+          "A selected source was removed. Reset the file selection in Problems.",
+        ),
         "error",
       );
     }
+    const { problem } = projectOptions(workspace.files, file.name);
+    if (problem) return notify(problem, "error");
     const session = sessions.get(file.id);
     const visualize = action === "visualize";
     const analyze = visualize || action === "coverage" || action === "profile";
@@ -345,6 +539,7 @@ export function useRunner(
           selected,
           session?.steps,
           file.executionMode,
+          { language: languageOf(file), livesOn },
         );
       if (action === "profile")
         profiled = profileSource(
@@ -377,13 +572,16 @@ export function useRunner(
     const original = plan?.source ?? file.source;
     let watched: ReturnType<typeof watchSource> | undefined;
     if (analyze)
-      watches.skip(file.id, "Analysis runs do not capture variables.");
+      watches.skip(file.id, t("Analysis runs do not capture variables."));
     if (action === "run" && watches.enabled(file.id)) {
-      watches.message(file.id, "Values refresh after a successful run.");
+      watches.message(file.id, t("Values refresh after a successful run."));
       try {
         watched = watchSource(original, fileName, !!notebook);
       } catch (error) {
-        watches.message(file.id, "Capture skipped. " + err(error));
+        watches.message(
+          file.id,
+          t("Capture skipped. {problem}", { problem: err(error) }),
+        );
       }
     }
     running.current = true;
@@ -407,12 +605,13 @@ export function useRunner(
       setFrame(null);
       setFiles([]);
     }
-    const runningName =
-      file.name +
-      (selected == null
-        ? ""
-        : (ordered ? " · through cell " : " · cell ") + (selected + 1));
-    append(actions[action] + " " + runningName, "cmd");
+    append(
+      [
+        t(actions[action]) + " " + file.name,
+        ...(selected == null ? [] : [cellLabel(selected, ordered)]),
+      ].join(" · "),
+      "cmd",
+    );
     if ((!notebook && s.reveal === "On run") || action !== "run")
       show("Terminal");
     const siblings = workspace.files.filter(
@@ -436,15 +635,18 @@ export function useRunner(
     let linked = linkedFiles();
     if (chosen)
       append(
-        "Selected sources · " + [file, ...linked].map((f) => f.name).join(", "),
+        t("Selected sources · {files}", {
+          files: [file, ...linked].map((f) => f.name).join(", "),
+        }),
         "info",
       );
     const buildFiles = () =>
-      [...siblings.filter((f) => f.name.endsWith(".h")), ...linked].map(
-        (f) => ({ path: f.name, content: f.source }),
-      );
-    const build: Build = {
-      base: new URL("./toolchain/", document.baseURI).href,
+      [...siblings.filter((f) => isHeader(f.name)), ...linked].map((f) => ({
+        path: f.name,
+        content: f.source,
+      }));
+    let build = inProject({
+      base: base(),
       settings: s,
       code:
         watched?.code ??
@@ -456,7 +658,8 @@ export function useRunner(
       notebook: !!plan,
       fileName,
       files: buildFiles(),
-    };
+      checked: action === "run" && s.runChecks,
+    });
     setPhase(ready ? "Compiling" : "Loading");
     arm(120);
     const update = (outputs: Map<number, Output>) => {
@@ -497,7 +700,7 @@ export function useRunner(
     };
     const fail = (message: string) => {
       append(message, "error");
-      notify(message.slice(0, 130), "error");
+      notify(message.split("\n")[0].slice(0, 130), "error");
       if (s.reveal !== "Manual") show("Terminal");
       finish();
     };
@@ -511,7 +714,7 @@ export function useRunner(
         new URL("./run.worker.ts", import.meta.url),
         { type: "module" },
       ));
-      worker.onerror = (e) => fail(e.message || "Program worker failed.");
+      worker.onerror = (e) => fail(e.message || t("Program worker failed."));
       worker.onmessage = ({ data: e }: MessageEvent<Event>) => {
         if (worker !== executor.current) return;
         const out = outputs.get(index);
@@ -545,7 +748,7 @@ export function useRunner(
                 setStepIndex(0);
                 setVisualization(view);
                 show("Visualizer");
-              } else notify("No supported functions were called.", "hint");
+              } else notify(t("No supported functions were called."), "hint");
             }
             break;
           case "cell":
@@ -629,14 +832,15 @@ export function useRunner(
             update(outputs);
             setFiles(e.files);
             append(
-              `Process exited with code ${e.code}`,
+              t("Process exited with code {code}", { code: e.code }),
               e.code === 0 ? "ok" : "error",
             );
             if (e.code !== 0) {
               if (s.reveal !== "Manual") show("Terminal");
-              notify(`Exited with code ${e.code}`, "error");
+              notify(t("Exited with code {code}", { code: e.code }), "error");
             } else if (!analyze && plan && e.traces) {
               const next = {
+                language: languageOf(file),
                 steps: plan.steps,
                 traces: [...previous, ...e.traces],
               };
@@ -644,22 +848,60 @@ export function useRunner(
             } else if (!analyze && plan) {
               notify(
                 ordered
-                  ? "Notebook exited before the last cell finished."
-                  : "Notebook exited early. The previous session is unchanged.",
+                  ? t("Notebook exited before the last cell finished.")
+                  : t(
+                      "Notebook exited early. The previous session is unchanged.",
+                    ),
                 "error",
               );
             }
+            if (e.leaks?.length) {
+              const lost = inUserLanguage(e.leaks);
+              append(
+                lost
+                  .map(
+                    ({ file, line, message }) => `${file}:${line}: ${message}`,
+                  )
+                  .join("\n"),
+                "info",
+              );
+              if (builtRevision === revision.current)
+                setProblems((found) => [...found, ...lost]);
+              notify(
+                t("Some memory was never freed. Problems shows where."),
+                "hint",
+              );
+            }
             if (e.files.length)
-              notify(`${e.files.length} file(s) available in the Files panel`);
+              notify(
+                plural(
+                  e.files.length,
+                  "{count} file available in the Files panel",
+                  "{count} files available in the Files panel",
+                ),
+              );
             finish();
             break;
           case "failed":
             if (out) {
               out.error = true;
-              out.text += "\n" + e.message;
+              out.text += "\n" + translateMessage(e.message);
             }
             update(outputs);
-            fail(e.message);
+            if (e.problems?.length) {
+              const found = inUserLanguage(e.problems);
+              fail(
+                found
+                  .map(
+                    ({ file, line, message }) => `${file}:${line}: ${message}`,
+                  )
+                  .join("\n"),
+              );
+              if (builtRevision === revision.current) {
+                setProblems(explained(found, file));
+                if (s.reveal !== "Manual") show("Problems");
+              }
+            } else fail(translateMessage(e.message));
             break;
         }
       };
@@ -671,6 +913,7 @@ export function useRunner(
           bytes,
           visualize,
           watches: watched?.variables.length,
+          checked: build.checked,
           profile: timing?.sites.length,
           coverage: measurement?.sites.length,
           fileName,
@@ -680,10 +923,8 @@ export function useRunner(
             previous,
             // Run-through is a one-off prefix plan. In Free mode record its
             // input and clock observations so the next cell can replay it.
-            ordered:
-              analyze ||
-              workspace.files.find((f) => f.id === file.id)?.executionMode ===
-                "top-to-bottom",
+            ordered: analyze || !livesOn,
+            livesOn: livesOn && languageOf(file) === "c++",
           },
           files: siblings.map((f) => ({ path: f.name, data: fileBytes(f) })),
           folders: allFolders(workspace),
@@ -697,12 +938,14 @@ export function useRunner(
       c.terminate();
       compiler.current = null;
       setReady(false);
-      fail(e.message || "Could not load Clang.");
+      fail(e.message || t("Could not load Clang."));
     };
     c.onmessage = ({ data: e }: MessageEvent<Compiled>) => {
       if (c !== compiler.current || !running.current) return;
       if (e.type === "loading") {
         setPercent(e.percent);
+        // The first C++ program downloads its library after Clang is there.
+        setPhase("Loading");
         return;
       }
       if (e.type === "compiling") {
@@ -712,7 +955,7 @@ export function useRunner(
       }
       if (e.type === "failed") {
         setReady(false);
-        fail(e.message);
+        fail(translateMessage(e.message));
         return;
       }
       if (!e.bytes && automatic) {
@@ -730,7 +973,7 @@ export function useRunner(
           needed = more.length ? [...needed, ...more] : [];
           if (!more.length) remembered = false;
           linked = linkedFiles();
-          build.files = buildFiles();
+          build = inProject({ ...build, files: buildFiles() });
           c.postMessage(build);
           return;
         }
@@ -741,26 +984,28 @@ export function useRunner(
         watched = undefined;
         watches.message(
           file.id,
-          "Capture failed to compile. Running the original source.",
+          t("Capture failed to compile. Running the original source."),
         );
         c.postMessage({ ...build, code: original });
         return;
       }
       const current = revision.current === builtRevision;
-      const explained =
+      const linkable =
         current && !notebook && !e.bytes
           ? explainLinks(e.problems, e.text, [file, ...linked], sources)
           : { problems: e.problems, report: undefined };
       if (current) {
-        setLinkReport(explained.report);
-        setProblems(explainFormats(explained.problems, file, workspace.files));
+        setLinkReport(linkable.report);
+        setProblems(explained(linkable.problems, file));
       }
       if (e.bytes && automatic) {
         neededFiles.current.set(file.id, needed);
         if (linked.length) {
           const built = [file, ...linked];
           append(
-            "Linked automatically · " + built.map((f) => f.name).join(", "),
+            t("Linked automatically · {files}", {
+              files: built.map((f) => f.name).join(", "),
+            }),
             "info",
           );
           setLinkReport(automaticLinks(built, sources));
@@ -768,9 +1013,9 @@ export function useRunner(
       }
       if (e.text) append(e.text, e.bytes ? "info" : "error");
       if (!e.bytes) {
-        const issue = explained.problems.find((p) => p.severity === "error");
+        const issue = linkable.problems.find((p) => p.severity === "error");
         if (notebook && issue) {
-          const origin = Number(issue.file.match(/^cell-(\d+)\.c$/)?.[1]) - 1;
+          const origin = cellIndex(issue.file) ?? -1;
           const i = ordered && notebook[origin] ? origin : (selected ?? origin);
           if (notebook[i])
             update(
@@ -779,18 +1024,21 @@ export function useRunner(
         }
         if (s.reveal !== "Manual")
           show(current && e.problems.length ? "Problems" : "Terminal");
-        notify(issue?.message || "Build failed. See terminal.", "error");
+        notify(issue?.message || t("Build failed. See terminal."), "error");
         finish();
       } else if (action !== "run" && !analyze) {
         if (action === "wasm")
           download(basename(file.name).replace(/\.[^.]+$/, ".wasm"), e.bytes);
-        append("Build succeeded", "ok");
+        append(t("Build succeeded"), "ok");
         finish();
       } else launch(e.bytes);
     };
     c.postMessage(build);
   }
-  const status = phase === "Loading" ? `Loading Clang · ${percent}%` : phase;
+  const status =
+    phase === "Loading"
+      ? t("Loading Clang · {percent}%", { percent })
+      : t(phases[phase]);
   const owner = last?.fileId ?? "";
   const repeat = last && resolveAction(last, workspace.files);
   const alternatives =
@@ -837,8 +1085,8 @@ export function useRunner(
       setProblems([]);
       notify(
         next
-          ? "Build files selected. Use Run or Build only to try again."
-          : "Using compiler settings for source files.",
+          ? t("Build files selected. Use Run or Build only to try again.")
+          : t("Using compiler settings for source files."),
       );
     },
     controls,
@@ -854,6 +1102,9 @@ export function useRunner(
       run({ ...doc, executionMode: "top-to-bottom" }, index),
     stop,
     complete,
+    check,
+    understand,
+    tryLibrary,
     clear: () => setLog([]),
     clearProblems: () => {
       revision.current++;

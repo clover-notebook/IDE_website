@@ -3,6 +3,8 @@
 // A palette copied from another project also needs its license in
 // src/vendor/palettes/, which scripts/prepare.mjs adds to the notices.
 
+import { msg } from "./i18n/translate.ts";
+
 // Every key becomes a CSS variable of the same name, such as var(--accent).
 // Dark and Light use the brand colors: ink, mint, jade, paper and slate.
 const dark = {
@@ -172,6 +174,48 @@ const gray: Palette = {
   warn: "#ebb873",
   select: "#474747",
   shadow: "0 12px 42px #0006, 0 2px 6px #0003",
+};
+
+// Clover's own: a pale leaf green, with greens and flower colors for the code.
+const meadow: Palette = {
+  bg: "#edf5ea",
+  bar: "#e3eee0",
+  side: "#e8f1e5",
+  rail: "#e1ecdd",
+  panel: "#f7fbf5",
+  cell: "#f7fbf5",
+  chart: "#f2f8f0",
+  pop: "#f7fbf5",
+  field: "#fbfdfa",
+  edge: "#d2e0ce",
+  line: "#c3d4be",
+  fg: "#16261a",
+  soft: "#31463a",
+  muted: "#4d6153",
+  dull: "#586b5d",
+  hint: "#6d8072",
+  hover: "#16261a0d",
+  pick: "#16261a17",
+  focus: "#8dbb7c",
+  shade: "#38761d1a",
+  accent: "#38761d",
+  solid: "#38761d",
+  "solid-hover": "#306419",
+  "on-solid": "#ffffff",
+  code: "#26392d",
+  punct: "#475a4d",
+  meta: "#b0306a",
+  keyword: "#8a3a94",
+  type: "#0e6b80",
+  fn: "#2a59b0",
+  string: "#4a7312",
+  number: "#a84a10",
+  comment: "#66796b",
+  "doc-comment": "#1a7560",
+  bad: "#b52a35",
+  warn: "#8a5a00",
+  select: "#c3dfba",
+  shadow: "0 10px 38px #16261a2b, 0 2px 6px #0001",
 };
 
 // Presets below follow the published palettes of well-known themes. Colors that
@@ -388,6 +432,132 @@ const solarizedLight: Palette = {
   shadow: "0 10px 38px #586e7533, 0 2px 6px #0001",
 };
 
+// https://github.com/atom/atom/tree/master/packages/one-light-syntax
+const oneLight: Palette = {
+  bg: "#fafafa",
+  bar: "#f0f0f1",
+  side: "#f4f4f5",
+  rail: "#eeeeef",
+  panel: "#ffffff",
+  cell: "#ffffff",
+  chart: "#fcfcfc",
+  pop: "#ffffff",
+  field: "#ffffff",
+  edge: "#e2e2e4",
+  line: "#d3d4d8",
+  fg: "#23252c",
+  soft: "#383a42",
+  muted: "#5f626d",
+  dull: "#686b77",
+  hint: "#7d808b",
+  hover: "#23252c0d",
+  pick: "#23252c17",
+  focus: "#8fb0f5",
+  shade: "#4078f21a",
+  accent: "#3767d0",
+  solid: "#3c71e3",
+  "solid-hover": "#3360c1",
+  "on-solid": "#ffffff",
+  code: "#383a42",
+  punct: "#4b4e58",
+  meta: "#a626a4",
+  keyword: "#a626a4",
+  type: "#9a6a01",
+  fn: "#3a6ddc",
+  string: "#40813f",
+  number: "#986801",
+  comment: "#7b7c81",
+  "doc-comment": "#017bae",
+  bad: "#c44a3f",
+  warn: "#986801",
+  select: "#d5e0f8",
+  shadow: "0 10px 38px #383a422b, 0 2px 6px #0001",
+};
+
+// Latte, the light flavor of https://github.com/catppuccin/catppuccin
+const latte: Palette = {
+  bg: "#eff1f5",
+  bar: "#e6e9ef",
+  side: "#e9ecf1",
+  rail: "#e4e7ed",
+  panel: "#f7f8fb",
+  cell: "#f7f8fb",
+  chart: "#f3f5f8",
+  pop: "#f7f8fb",
+  field: "#fbfcfd",
+  edge: "#d6dae3",
+  line: "#ccd0da",
+  fg: "#36384d",
+  soft: "#4c4f69",
+  muted: "#5c5f77",
+  dull: "#666980",
+  hint: "#7c7f93",
+  hover: "#36384d0d",
+  pick: "#36384d17",
+  focus: "#b48df3",
+  shade: "#8839ef1a",
+  accent: "#8538ea",
+  solid: "#8839ef",
+  "solid-hover": "#7430cb",
+  "on-solid": "#ffffff",
+  code: "#4c4f69",
+  punct: "#5c5f77",
+  meta: "#a1518c",
+  keyword: "#8839ef",
+  type: "#986114",
+  fn: "#1d63ee",
+  string: "#327d22",
+  number: "#bc4a08",
+  comment: "#737689",
+  "doc-comment": "#13797f",
+  bad: "#d20f39",
+  warn: "#986114",
+  select: "#ccd3ea",
+  shadow: "0 10px 38px #4c4f692b, 0 2px 6px #0001",
+};
+
+// Dawn, the light variant of https://github.com/rose-pine/rose-pine-theme
+const dawn: Palette = {
+  bg: "#faf4ed",
+  bar: "#f4ede8",
+  side: "#f7f0ea",
+  rail: "#f2e9e1",
+  panel: "#fffaf3",
+  cell: "#fffaf3",
+  chart: "#fcf7f0",
+  pop: "#fffaf3",
+  field: "#fffcf8",
+  edge: "#e9e0da",
+  line: "#dfdad9",
+  fg: "#403d5c",
+  soft: "#575279",
+  muted: "#686387",
+  dull: "#716c8e",
+  hint: "#8a859c",
+  hover: "#403d5c0d",
+  pick: "#403d5c17",
+  focus: "#d9a3a0",
+  shade: "#b4637a1a",
+  accent: "#995468",
+  solid: "#ab5e74",
+  "solid-hover": "#915063",
+  "on-solid": "#ffffff",
+  code: "#575279",
+  punct: "#686387",
+  meta: "#a45a6f",
+  keyword: "#286983",
+  type: "#467881",
+  fn: "#9d5f5c",
+  string: "#986622",
+  number: "#7a6890",
+  comment: "#7b7786",
+  "doc-comment": "#467881",
+  bad: "#c23b50",
+  warn: "#986622",
+  select: "#e6dcdc",
+  shadow: "0 10px 38px #5752792b, 0 2px 6px #0001",
+};
+
 export type Scheme = "dark" | "light";
 
 // TODO, FIXME and BUG keep these colors in every theme, so each is recognized at
@@ -405,12 +575,53 @@ export const taskColors = {
   },
 } satisfies Record<Scheme, Record<string, string>>;
 
+// Green, yellow and red mean the same in every theme when changes are shown. The
+// accent and code colors can't say it, because in some themes they are purple.
+export const changeColors = {
+  dark: {
+    "change-added": "#4fd18b",
+    "change-edited": "#f0c94a",
+    "change-removed": "#ff7f86",
+  },
+  light: {
+    "change-added": "#1a8a45",
+    "change-edited": "#a88200",
+    "change-removed": "#cc2a38",
+  },
+} satisfies Record<Scheme, Record<string, string>>;
+
+// The tutorials that open as a file are blue in every theme, apart from the
+// accent of everything else. The class .tutorial in tutorial.css applies these.
+export const tutorialColors = {
+  dark: {
+    tutorial: "#6cb8ff",
+  },
+  light: {
+    tutorial: "#0b62d6",
+  },
+} satisfies Record<Scheme, Record<string, string>>;
+
+// The names of schemes made by others stay as they are.
 export type Theme = { name: string; scheme: Scheme; colors: Palette };
-// Settings shows them in this order. The ids are saved, so do not rename them.
+// Settings shows the light ones and the dark ones apart, each in this order. The
+// ids are saved, so do not rename them.
 export const themes = {
-  light: { name: "Light", scheme: "light", colors: light },
-  dark: { name: "Dark", scheme: "dark", colors: dark },
-  gray: { name: "Gray", scheme: "dark", colors: gray },
+  light: { name: msg("Light"), scheme: "light", colors: light },
+  meadow: { name: "Meadow", scheme: "light", colors: meadow },
+  "one-light": { name: "One Light", scheme: "light", colors: oneLight },
+  "solarized-light": {
+    name: "Solarized Light",
+    scheme: "light",
+    colors: solarizedLight,
+  },
+  "catppuccin-latte": {
+    name: "Catppuccin Latte",
+    scheme: "light",
+    colors: latte,
+  },
+  "rose-pine-dawn": { name: "Rosé Pine Dawn", scheme: "light", colors: dawn },
+  dark: { name: msg("Dark"), scheme: "dark", colors: dark },
+  gray: { name: msg("Gray"), scheme: "dark", colors: gray },
   monokai: { name: "Monokai Soft", scheme: "dark", colors: monokai },
   nord: { name: "Nord", scheme: "dark", colors: nord },
   dracula: { name: "Dracula", scheme: "dark", colors: dracula },
@@ -419,11 +630,6 @@ export const themes = {
     name: "Solarized Dark",
     scheme: "dark",
     colors: solarizedDark,
-  },
-  "solarized-light": {
-    name: "Solarized Light",
-    scheme: "light",
-    colors: solarizedLight,
   },
 } satisfies Record<string, Theme>;
 export type ThemeId = keyof typeof themes;

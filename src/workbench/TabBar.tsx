@@ -12,6 +12,7 @@ import { canMap } from "../codeMap/model";
 import type { Doc, Workspace } from "../model";
 import { basename, dirname } from "../paths";
 import { FileIcon, IconButton, TextOnly } from "../ui/common";
+import { arrowDirection } from "../ui/direction";
 import { Rearrange } from "../ui/Rearrange";
 import { moveTabs, nextTabPlace } from "../workspace";
 import type { MenuAt } from "./Menu";
@@ -20,6 +21,7 @@ import type { Autosave } from "./useAutosave";
 import { useTabDrag } from "./useTabDrag";
 import { useTabSelection } from "./useTabSelection";
 import "./tabs.css";
+import { t } from "../i18n/translate";
 
 export function TabBar({
   workspace: w,
@@ -84,28 +86,29 @@ export function TabBar({
                 c.open({ doc: f });
               }}
               onKeyDown={(e) => {
-                const direction =
-                  e.key === "ArrowLeft"
-                    ? "left"
-                    : e.key === "ArrowRight"
-                      ? "right"
-                      : undefined;
-                if (!direction || !e.shiftKey || !(e.ctrlKey || e.metaKey))
-                  return;
+                const arrow = arrowDirection(e.key);
+                if (!arrow || !e.shiftKey || !(e.ctrlKey || e.metaKey)) return;
                 e.preventDefault();
                 const files = selection.group(f);
-                c.moveTabs(files, nextTabPlace(w, files, direction));
+                c.moveTabs(
+                  files,
+                  nextTabPlace(
+                    w,
+                    files,
+                    arrow === "forward" ? "right" : "left",
+                  ),
+                );
               }}
             >
               <FileIcon name={f.name} />
               {basename(f.name)}
               {ambiguous(f) && (
-                <small>{dirname(f.name) || "Workspace root"}</small>
+                <small>{dirname(f.name) || t("Workspace root")}</small>
               )}
             </button>
             <IconButton
-              label={"Close " + f.name}
-              textLabel="Close"
+              label={t("Close {name}", { name: f.name })}
+              textLabel={t("Close")}
               onClick={() => c.closeTabs([f])}
             >
               <X />
@@ -114,8 +117,8 @@ export function TabBar({
         ))}
       </Rearrange>
       <IconButton
-        label="New…"
-        textLabel="New"
+        label={t("New…")}
+        textLabel={t("New")}
         className="add-tab"
         onClick={(e) => menuAt("add", menus.File.slice(0, 4), e)}
       >
@@ -124,42 +127,45 @@ export function TabBar({
       <span className="fill" />
       {canMap(file) && (
         <button
-          aria-label="Code map"
-          title="Code map"
+          aria-label={t("Code map")}
+          title={t("Code map")}
           className="open-code-map"
           onClick={() => c.codeMap()}
         >
           <Waypoints />
-          <span>{textOnly ? "Map" : "Code map"}</span>
+          <span>{textOnly ? t("Map||code") : t("Code map")}</span>
         </button>
       )}
-      <span
+      <button
         ref={save.badgeRef}
-        className={save.healthy ? "saved" : "saved error"}
+        className={
+          "saved" + (save.healthy ? (save.low ? " low" : "") : " error")
+        }
         aria-busy={save.dirty && save.healthy}
         title={
-          save.status === "Saved locally"
-            ? "Changes are saved automatically in this browser"
+          save.isSaved && !save.low
+            ? t("Changes are saved automatically in this browser")
             : save.status
         }
+        onClick={() => c.showDialog({ type: "storage" })}
       >
-        {save.healthy ? <CloudCheck /> : <TriangleAlert />}
+        {save.healthy && !save.low ? <CloudCheck /> : <TriangleAlert />}
         <span>
-          {textOnly && save.status === "Saved locally" ? "Saved" : save.status}
+          {textOnly && save.isSaved && !save.low ? t("Saved") : save.status}
         </span>
-      </span>
+      </button>
       <IconButton
-        label="Download file"
-        textLabel="Download"
-        title="Download file (Ctrl+Shift+S)"
+        label={t("Download file")}
+        textLabel={t("Download")}
+        title={t("Download file (Ctrl+Shift+S)")}
         disabled={!file}
         onClick={() => c.exportFile()}
       >
         <Download />
       </IconButton>
       <IconButton
-        label="File actions"
-        textLabel="Actions"
+        label={t("File actions")}
+        textLabel={t("Actions")}
         onClick={(e) =>
           file
             ? fileMenu(e, [file])

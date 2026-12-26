@@ -223,6 +223,7 @@ export function useBoard(
       }
     },
     onWheel(e) {
+      if (e.ctrlKey || e.metaKey || !e.deltaY) return;
       zoomTo(
         view.zoom * Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.002),
         local(e),

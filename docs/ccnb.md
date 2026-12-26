@@ -1,4 +1,4 @@
-# Clover C Notebook (.ccnb) v1
+# Clover Notebook (.ccnb and .cppcnb) v1
 
 A notebook is UTF-8 JSON. Importing it never starts execution. Use Run All, the cell play button, Ctrl+Enter or Shift+Enter.
 
@@ -24,6 +24,17 @@ A notebook is UTF-8 JSON. Importing it never starts execution. Use Run All, the 
 - **Code** cells are statements inside a generated `main(int argc, char **argv)`. Use a regular `.c` file for programs that define their own `main`. Standard I/O is included automatically. Quoted includes start from the notebook’s own folder, then the workspace root. Ordinary single-line includes in code cells are lifted to the file scope. Keep multi-line or conditional preprocessing in a Declarations cell.
 - **Declarations** cells appear at file scope, in order, before the generated main. Define functions, macros and types here. Put their own includes above their definitions.
 - **Markdown** cells contain formatted text. Double-click to edit, then press Ctrl+Enter to render. Rendered HTML is restricted to text, code, lists, links and tables.
+
+## C++ notebooks
+
+The name of a notebook decides its language, like the name of a source file: `.ccnb` is C and `.cppcnb` is C++. The format is the same. Choose the language when you create the notebook, or change it with **C | C++** in the notebook toolbar, which renames the file. Changing it starts a fresh session and marks outputs for refresh. A `.ccnb` file with the optional top-level field `"language": "c++"` is in C++ too, because the first C++ notebooks were saved that way. A `.cppcnb` file has no such field.
+
+Everything on this page applies to both languages, with these differences:
+
+- `<cstdio>` and `<iostream>` are included automatically, without `using namespace std;`. Write that line in a Declarations cell for the whole notebook, or in a Code cell for the cells after it.
+- Functions, templates, namespaces and member functions defined outside of their class belong in a **Declarations** cell. Lambdas and classes without templates also work in a Code cell.
+- In **Free** mode, objects live on for the next cell. They are destroyed only at the end of each hidden program, so nothing that their destructors print or draw then is shown. Put an object in its own `{ }` to see its destructor at work. In **Top to bottom** mode each run is a whole program, so the last cell shows what the destructors print.
+- An exception that no cell catches ends the run like any other failure, and leaves the previous session intact in Free mode.
 
 ## Execution order
 

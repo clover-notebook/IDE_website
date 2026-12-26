@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { err } from "../runtime/protocol";
 import type { SignInPlace, SignInState } from "./useSignIn";
+import { t } from "../i18n/translate";
 
 // The first page of the GitHub windows. A key remains possible, for people who
 // can't or don't want to use the sign-in.
@@ -19,12 +20,12 @@ export function SignInPage({
     <>
       <p>{children}</p>
       <p className="muted">
-        You choose on GitHub which repositories Clover can use. Your code goes
-        straight from this browser to GitHub. On a shared computer, sign out
-        when you finish.
+        {t(
+          "You choose on GitHub which repositories Clover can use. Your code goes straight from this browser to GitHub. On a shared computer, sign out when you finish.",
+        )}
       </p>
       <div className="actions">
-        <button onClick={useKey}>Use a key instead</button>
+        <button onClick={useKey}>{t("Use a key instead")}</button>
         <SignInButton signIn={signIn} place={place} />
       </div>
     </>
@@ -34,9 +35,12 @@ export function SignInPage({
 export function SignInButton({
   signIn,
   place,
+  link,
 }: {
   signIn: SignInState;
   place: SignInPlace;
+  // Opened after coming back: the part of a link after its "#".
+  link?: string;
 }) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
@@ -53,13 +57,13 @@ export function SignInButton({
         disabled={leaving}
         onClick={() => {
           setLeaving(true);
-          signIn.start(place).catch((problem) => {
+          signIn.start(place, link).catch((problem) => {
             setError(err(problem));
             setLeaving(false);
           });
         }}
       >
-        {leaving ? "Opening GitHub…" : "Sign in with GitHub"}
+        {leaving ? t("Opening GitHub…") : t("Sign in with GitHub")}
       </button>
     </>
   );

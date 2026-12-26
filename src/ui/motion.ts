@@ -1,5 +1,6 @@
 import { useInsertionEffect } from "react";
 import { flushSync } from "react-dom";
+import { isReversed } from "./direction";
 import {
   defaultMotionSpeed,
   motionEasing,
@@ -207,11 +208,12 @@ export function dialogOut(node: HTMLDialogElement) {
 }
 
 // A docked panel slides past the edge it is attached to. The negative margin
-// lets its neighbor grow or shrink along with it. On the left, the clip keeps
+// lets its neighbor grow or shrink along with it. Left and right change sides in
+// languages written from right to left. On the left, the clip keeps
 // the panel from covering the navigation rail.
 const margins = {
-  left: "marginLeft",
-  right: "marginRight",
+  left: "marginInlineStart",
+  right: "marginInlineEnd",
   bottom: "marginBottom",
 } as const;
 
@@ -220,7 +222,9 @@ function slideFrames(edge: Edge, from: number, to: number) {
     [margins[edge]]: [from + "px", to + "px"],
   };
   if (edge === "left")
-    frames.clipPath = [from, to].map((x) => `inset(0 0 0 ${-x}px)`);
+    frames.clipPath = [from, to].map((x) =>
+      isReversed() ? `inset(0 ${-x}px 0 0)` : `inset(0 0 0 ${-x}px)`,
+    );
   return frames;
 }
 const lengthOf = (node: HTMLElement, edge: Edge) =>
@@ -412,12 +416,20 @@ export function stopGliding(node: HTMLElement) {
     if (animation.id === "glide") animation.cancel();
 }
 
-export function resize(node: HTMLElement, from: number, to: number) {
-  if (from !== to)
-    enter(node, {
-      height: [from + "px", to + "px"],
-      overflow: ["clip", "clip"],
-    });
+// Eases a dialog from an earlier height to the one it has now. The dialog itself
+// moves, not its content: content taller than the window allows would reach
+// that limit early and seem to jump.
+export function resizeFrom(dialog: HTMLElement, from: number) {
+  // Still resizing for an earlier change, which would hide the final height.
+  for (const animation of dialog.getAnimations())
+    if (animation.id === "resize") animation.cancel();
+  const to = dialog.offsetHeight;
+  if (from === to || !motionAllowed()) return;
+  const frames: PropertyIndexedKeyframes = { height: [from + "px", to + "px"] };
+  // No scrollbar on the way to a height that will not need one.
+  if (dialog.scrollHeight <= dialog.clientHeight)
+    frames.overflow = ["clip", "clip"];
+  dialog.animate(frames, { id: "resize", duration: motionTime(), easing });
 }
 
 const scrolling = new WeakMap<Element, AbortController>();

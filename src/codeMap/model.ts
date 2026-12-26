@@ -1,3 +1,5 @@
+import { isSource, isCodeFile, isHeader } from "../language.ts";
+import { includeFolders } from "../project/projectOptions.ts";
 import type { Doc } from "../model.ts";
 
 // A map describes one snapshot. File and cell IDs survive moves, while symbol
@@ -80,13 +82,10 @@ export type CodeGraph = {
   warnings: string[];
 };
 
-// The board language affects the palette, never what Clover compiles.
-export const isCpp = (name: string) =>
-  name.endsWith(".C") || /\.(cpp|cc|cxx|hh|hpp|hxx)$/i.test(name);
-export const isSourceFile = (name: string) => /\.(c|cpp|cc|cxx)$/i.test(name);
-const isHeader = (name: string) => /\.(h|hh|hpp|hxx)$/i.test(name);
+export type MapSource = Doc & { folders?: string[] };
+
 export const supportsBlocks = (name: string) =>
-  isSourceFile(name) || isHeader(name) || /\.txt$/i.test(name);
+  isCodeFile(name) || /\.txt$/i.test(name);
 
 export function canMap(doc?: Doc) {
   return !!doc && !doc.bytes && (!!doc.cells || supportsBlocks(doc.name));
@@ -98,19 +97,19 @@ export const isVariable = (symbol: MapSymbol) =>
 export const isCall = (ref: Reference) =>
   ref.kind === "Call" || ref.kind === "Indirect call";
 
-// Do not treat unrelated C and C++ projects in a workspace as one program.
-// Either language can still include a shared workspace header.
+// Include the same translation units as Clover's project build, including
+// mixed C and C++ programs. Headers still have to be reached by an include.
 export const projectSource = (doc: Doc, other: Doc) =>
   doc.id !== other.id &&
-  (isSourceFile(doc.name) || isHeader(doc.name)) &&
+  isCodeFile(doc.name) &&
   !other.bytes &&
   !other.cells &&
-  isSourceFile(other.name) &&
-  isCpp(other.name) === isCpp(doc.name);
+  isSource(other.name);
 
 // Only pass source to the worker. A saved plot alone can be much larger than
 // the entire program. Notebooks never link against other translation units.
 export function mapSources(doc: Doc, files: Doc[], project: boolean) {
+  const folders = includeFolders(files, doc.name);
   const sources = [
     doc,
     ...files.filter(
@@ -121,7 +120,9 @@ export function mapSources(doc: Doc, files: Doc[], project: boolean) {
         (isHeader(f.name) || (project && projectSource(doc, f))),
     ),
   ];
-  return sources.map(({ id, name, source, cells }): Doc => ({
+  return sources.map(({ id, name, source, cells, language }): MapSource => ({
+    folders,
+    language,
     id,
     name,
     source,

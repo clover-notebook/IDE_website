@@ -4,12 +4,25 @@ import { writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { loadingScreen } from "./scripts/loading-screen.ts";
+import { newsList } from "./scripts/news-list.ts";
 import { onlyWoff2 } from "./scripts/only-woff2.ts";
 import { scalableCss } from "./scripts/scalable-css.ts";
+import { twoWayCss } from "./scripts/two-way-css.ts";
 
 // What only some files need. Browsers download it on first use and then keep it
 // for offline use, see public/sw.js.
-const onDemand = /node_modules[\\/](katex|mermaid|@mermaid-js|pdfjs-dist)[\\/]/;
+const onDemand = new RegExp(
+  [
+    /node_modules[\\/](katex|mermaid|@mermaid-js|pdfjs-dist)[\\/]/,
+    /node_modules[\\/]@fontsource[\\/](?!jetbrains-mono)/,
+    /[\\/]i18n[\\/]catalogs[\\/]/,
+    /[\\/]tutorial[\\/]translations[\\/]/,
+    /node_modules[\\/]@fontsource.*-cyrillic-/,
+    /[\\/]libraries[\\/]signatures[\\/](?!headers\.json)/,
+  ]
+    .map(({ source }) => source)
+    .join("|"),
+);
 const chunkName = ({ moduleIds }: { moduleIds: string[] }) =>
   moduleIds.some((id) => onDemand.test(id))
     ? "assets/on-demand/[name]-[hash].js"
@@ -31,7 +44,7 @@ export default defineConfig({
       output: { entryFileNames: chunkName, chunkFileNames: chunkName },
     },
   },
-  css: { postcss: { plugins: [scalableCss(), onlyWoff2()] } },
+  css: { postcss: { plugins: [twoWayCss(), scalableCss(), onlyWoff2()] } },
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 900,
@@ -60,13 +73,10 @@ export default defineConfig({
   plugins: [
     react(),
     loadingScreen(),
+    newsList(),
     {
       name: "offline-shell",
       apply: "build",
-      config(_, { mode }) {
-        if (mode === "c23-preview")
-          return { publicDir: "preview-public", build: { outDir: "dist-c23" } };
-      },
       writeBundle({ dir }) {
         if (!dir) throw Error("Missing build directory");
         const shell = [
@@ -76,6 +86,8 @@ export default defineConfig({
           "manifest.webmanifest",
           "toolchain/assets.json",
           "toolchain/libraries.json",
+          "toolchain/modern.json",
+          "toolchain/checks.json",
           // Screenshots of updates are left out: most people never open them.
           ...readdirSync(join(dir, "assets"), { withFileTypes: true })
             .filter((f) => f.isFile() && !f.name.endsWith(".webp"))
@@ -86,6 +98,8 @@ export default defineConfig({
           .update(readFileSync(join(dir, "index.html")))
           .update(readFileSync(join(dir, "toolchain/assets.json")))
           .update(readFileSync(join(dir, "toolchain/libraries.json")))
+          .update(readFileSync(join(dir, "toolchain/modern.json")))
+          .update(readFileSync(join(dir, "toolchain/checks.json")))
           .digest("hex")
           .slice(0, 14);
         const worker = readFileSync("public/sw.js", "utf8")

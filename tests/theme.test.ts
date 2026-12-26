@@ -3,13 +3,21 @@ import test from "node:test";
 import {
   chooseTheme,
   contrast,
+  defaultTheme,
   hardToRead,
   mix,
   resolveTheme,
   restoreTheme,
   withColor,
 } from "../src/theme.ts";
-import { taskColors, themeIds, themes, type ThemeId } from "../src/themes.ts";
+import {
+  changeColors,
+  taskColors,
+  themeIds,
+  themes,
+  tutorialColors,
+  type ThemeId,
+} from "../src/themes.ts";
 
 test("every built-in theme keeps text readable on its background", () => {
   for (const id of themeIds) {
@@ -65,6 +73,31 @@ test("TODO, FIXME and BUG are readable in every theme", () => {
   }
 });
 
+test("the blue of tutorials is readable in every theme", () => {
+  for (const id of themeIds) {
+    const { colors, scheme } = themes[id];
+    const { tutorial } = tutorialColors[scheme];
+    for (const surface of ["bg", "panel"] as const) {
+      const ratio = contrast(tutorial, colors[surface]);
+      assert.ok(ratio >= 4.5, `${id}: tutorial on ${surface}: ${ratio}`);
+    }
+  }
+});
+
+test("code stays readable on the colors of a change", () => {
+  for (const id of themeIds) {
+    const { colors, scheme } = themes[id];
+    for (const [name, color] of Object.entries(changeColors[scheme])) {
+      const mark = contrast(color, colors.side);
+      assert.ok(mark >= 3, `${id}: ${name} on side: ${mark}`);
+      // The words that changed get a second tint.
+      const line = mix(colors.bg, color, 0.11);
+      const word = contrast(colors.code, mix(line, color, 0.11));
+      assert.ok(word >= 3.9, `${id}: code on ${name}: ${word}`);
+    }
+  }
+});
+
 test("each theme is as light or dark as it says", () => {
   for (const id of themeIds) {
     const { bg } = themes[id].colors;
@@ -101,7 +134,7 @@ test("Gray is dark without being black, and has no tint", () => {
 });
 
 test("the theme button goes back and forth between two favorites", () => {
-  let settings = restoreTheme({ theme: "dark" });
+  let settings = restoreTheme({ theme: "dark" }, "light");
   const choose = (id: ThemeId) => {
     settings = { ...settings, ...chooseTheme(settings, id) };
   };
@@ -195,33 +228,52 @@ test("changing and resetting a color leaves the other themes alone", () => {
 });
 
 test("saved settings from before or after this version still load", () => {
-  assert.deepEqual(restoreTheme({ theme: "light" }), {
+  assert.deepEqual(restoreTheme({ theme: "light" }, "light"), {
     theme: "light",
     otherTheme: "dark",
     themeColors: {},
+    themeFromSystem: false,
   });
   // The button must always have a theme of the other kind to switch to.
   assert.equal(
-    restoreTheme({ theme: "gray", otherTheme: "nord" }).otherTheme,
+    restoreTheme({ theme: "gray", otherTheme: "nord" }, "light").otherTheme,
     "light",
   );
   assert.equal(
-    restoreTheme({ theme: "gray", otherTheme: "solarized-light" }).otherTheme,
+    restoreTheme({ theme: "gray", otherTheme: "solarized-light" }, "light")
+      .otherTheme,
     "solarized-light",
   );
   assert.deepEqual(
-    restoreTheme({
-      theme: "unknown",
-      themeColors: {
-        dark: { bg: "#123456", fg: "red", accent: 4, other: "#ffffff" },
-        light: null,
-        unknown: { bg: "#ffffff" },
+    restoreTheme(
+      {
+        theme: "unknown",
+        themeColors: {
+          dark: { bg: "#123456", fg: "red", accent: 4, other: "#ffffff" },
+          light: null,
+          unknown: { bg: "#ffffff" },
+        },
       },
-    }),
+      "light",
+    ),
     {
       theme: "dark",
       otherTheme: "light",
       themeColors: { dark: { bg: "#123456" } },
+      themeFromSystem: false,
     },
   );
+});
+
+test("the theme fits the computer until someone chooses one", () => {
+  const first = defaultTheme("dark");
+  assert.equal(first.theme, "gray");
+  assert.equal(first.otherTheme, "light");
+  // Saving the default does not make it a choice.
+  const later = restoreTheme(first, "light");
+  assert.equal(later.theme, "light");
+  assert.equal(later.otherTheme, "gray");
+  // Choosing the theme that is already there is a choice too.
+  const chosen = { ...later, ...chooseTheme(later, "light") };
+  assert.equal(restoreTheme(chosen, "dark").theme, "light");
 });

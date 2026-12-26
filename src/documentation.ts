@@ -1,30 +1,44 @@
+import { msg } from "./i18n/translate.ts";
+
 // Where each library in the Libraries panel is documented. The same list, with
-// the pages about Clover's own libraries, is in web-ide-libraries under docs/.
+// the pages about our versions of raylib and SDL, is in web-ide-libraries under
+// docs/.
 export type DocumentationLink = { label: string; url: string };
 
 // Change this address if the documentation gets its own website.
 const libraries =
   "https://github.com/clover-notebook/web-ide-libraries/blob/main/";
-const clover = (page: string) => `${libraries}docs/clover/${page}.md`;
 
 // "All functions" opens the most complete list there is. Some authors document
 // their functions only in the header, so it opens the version Clover uses.
-const all = (url: string) => ({ label: "All functions", url });
-const guide = (url: string) => ({ label: "Guide", url });
+const all = (url: string) => ({ label: msg("All functions"), url });
+const guide = (url: string) => ({ label: msg("Guide"), url });
 // For Clover's own small versions of larger libraries
 const supported = (page: string) => ({
-  label: "Supported functions",
-  url: clover(page),
+  label: msg("Supported functions"),
+  url: `${libraries}docs/clover/${page}.md`,
 });
-const official = (url: string) => ({ label: "Official documentation", url });
+// The libraries made for Clover Notebook have a repository of their own, because
+// they also work in every other C and C++ program.
+function own(name: string) {
+  const page = `https://github.com/clover-notebook/clover-libraries/blob/main/${name}/README.md`;
+  return [
+    all(page + "#all-functions"),
+    { label: msg("Use it in other programs"), url: page + "#import-it" },
+  ];
+}
+const official = (url: string) => ({
+  label: msg("Official documentation"),
+  url,
+});
 
 const links: Record<string, DocumentationLink[]> = {
-  "plot.h": [all(clover("plot"))],
-  "stats.h": [all(clover("stats"))],
-  "picture.h": [all(clover("picture"))],
-  "sound.h": [all(clover("sound"))],
-  "soundfont.h": [all(clover("soundfont"))],
-  "microui_raylib.h": [all(clover("microui-raylib"))],
+  "plot.h": own("plot"),
+  "stats.h": own("stats"),
+  "picture.h": own("picture"),
+  "sound.h": own("sound"),
+  "soundfont.h": own("soundfont"),
+  "microui_raylib.h": own("microui_raylib"),
   "raylib.h": [
     supported("raylib"),
     official("https://www.raylib.com/cheatsheet/cheatsheet.html"),
@@ -84,11 +98,30 @@ const links: Record<string, DocumentationLink[]> = {
   ],
 };
 
-// The C standard itself is not free to read, so its headers use cppreference.
+// The headers of C that C23 added to. Our pages about it are where the code is
+// that completes the C library.
+const changedInC23 = new Set(
+  "assert fenv float inttypes limits math stdarg stdatomic stdbit stdckdint stddef stdint stdio stdlib string tgmath time uchar wchar"
+    .split(" ")
+    .map((name) => name + ".h"),
+);
+const c23 = (header: string) => ({
+  label: msg("What C23 added"),
+  url: `https://github.com/S-L-A-K-E-R/C23_compat/blob/main/docs/${header.slice(0, -2)}.md`,
+});
+
+// The standards themselves are not free to read, so their headers use
+// cppreference.
 export function documentation(header: string): DocumentationLink[] {
   return (
     links[header] ?? [
-      all(`https://en.cppreference.com/c/header/${header.replace(/\.h$/, "")}`),
+      all(
+        "https://en.cppreference.com/" +
+          (header.endsWith(".h")
+            ? "c/header/" + header.slice(0, -2)
+            : "cpp/header/" + header),
+      ),
+      ...(changedInC23.has(header) ? [c23(header)] : []),
     ]
   );
 }

@@ -1,48 +1,19 @@
 import { useContext, useLayoutEffect, useRef } from "react";
 import darkCss from "github-markdown-css/github-markdown-dark.css?inline";
 import lightCss from "github-markdown-css/github-markdown-light.css?inline";
-import { fileBytes } from "../contents";
+import type { OutlineHeading } from "../editor/outline";
 import { drawDiagrams } from "../markdown/diagrams";
 import { anchor, markdownDocument } from "../markdown/document";
+import { workspaceImages } from "../markdown/images";
 import { fileLink, linkedFile } from "../markdown/links";
 import { renderMarkdown } from "../markdown/render";
-import type { Doc } from "../model";
 import { contrast } from "../theme";
 import type { FileViewProps } from "./fileViews";
+import type { Location } from "./Sidebar";
 import pageCss from "./markdownPage.css?inline";
 import "./markdownPreview.css";
 import { ThemePalette } from "./useTheme";
-
-const imageTypes: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  avif: "image/avif",
-  bmp: "image/bmp",
-  ico: "image/x-icon",
-  svg: "image/svg+xml",
-};
-
-// Addresses of workspace images, valid until release.
-function imageUrls(files: Doc[]) {
-  const urls = new Map<string, string>();
-  return {
-    find(path: string) {
-      const known = urls.get(path);
-      if (known) return known;
-      const file = files.find((doc) => doc.name === path);
-      const type = imageTypes[path.split(".").at(-1)!.toLowerCase()];
-      if (!file || !type) return;
-      const bytes = Uint8Array.from(fileBytes(file));
-      const url = URL.createObjectURL(new Blob([bytes], { type }));
-      urls.set(path, url);
-      return url;
-    },
-    release: () => urls.forEach((url) => URL.revokeObjectURL(url)),
-  };
-}
+import { t } from "../i18n/translate";
 
 // Loaded with the first formula, and then ready for the next page at once.
 let formulas: typeof import("../markdown/formulas") | undefined;
@@ -58,20 +29,41 @@ async function drawMath(root: ShadowRoot, signal: AbortSignal) {
     for (const formula of found)
       formula.setAttribute(
         "title",
-        "Clover could not load what draws formulas. Check your connection and reload the page.",
+        t(
+          "Clover could not load what draws formulas. Check your connection and reload the page.",
+        ),
       );
     return;
   }
   if (signal.aborted) return;
-  formulas.drawFormulas(root, found);
+  root.adoptedStyleSheets = [formulas.formulaStyles()];
+  formulas.drawFormulas(found);
 }
 
 // Where each file was scrolled to, for coming back to its tab.
 const scrolled = new Map<string, number>();
 // The heading to show once the file that a link leads to has opened.
 let arriving: { id: string; hash: string } | undefined;
+// The last heading asked for, so that coming back to a tab doesn't go there again.
+let reached: Location | undefined;
 
-export default function MarkdownPreview({ file, files, open }: FileViewProps) {
+function findHeading(root: ShadowRoot, { text, repeat }: OutlineHeading) {
+  // The outline leaves out headings in quotes and lists.
+  const same = [...root.querySelectorAll(".heading-element")].filter(
+    (heading) =>
+      !heading.closest("blockquote, li, .markdown-alert") &&
+      heading.textContent.replace(/\s+/g, " ").trim() === text,
+  );
+  return same[repeat] ?? same[0];
+}
+
+export default function MarkdownPreview({
+  file,
+  files,
+  open,
+  showText,
+  target,
+}: FileViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const palette = useContext(ThemePalette);
@@ -92,7 +84,7 @@ export default function MarkdownPreview({ file, files, open }: FileViewProps) {
     style.textContent = (dark ? darkCss : lightCss) + pageCss;
     const article = document.createElement("article");
     article.className = "markdown-body";
-    const images = imageUrls(files);
+    const images = workspaceImages(files);
     article.append(
       markdownDocument(renderMarkdown(file.source), file.name, {
         find: images.find,
@@ -102,12 +94,16 @@ export default function MarkdownPreview({ file, files, open }: FileViewProps) {
     for (const element of article.querySelectorAll("a[href]")) {
       const link = fileLink(element.getAttribute("href")!, file.name);
       if (link && !linkedFile(link, files))
-        element.setAttribute("title", `${link.path} is not in this workspace.`);
+        element.setAttribute(
+          "title",
+          t("{path} is not in this workspace.", { path: link.path }),
+        );
     }
+    article.dir = "auto";
     root.replaceChildren(style, article);
     const leaving = new AbortController();
     void drawMath(root, leaving.signal);
-    drawDiagrams(root.querySelectorAll(".diagram"), dark, leaving.signal);
+    void drawDiagrams(root.querySelectorAll(".diagram"), dark, leaving.signal);
     return () => {
       leaving.abort();
       images.release();
@@ -120,6 +116,15 @@ export default function MarkdownPreview({ file, files, open }: FileViewProps) {
     else element.scrollTop = scrolled.get(file.id) ?? 0;
     arriving = undefined;
   }, [file.id]);
+
+  useLayoutEffect(() => {
+    if (!target?.heading || target === reached) return;
+    reached = target;
+    const heading = findHeading(host.current!.shadowRoot!, target.heading);
+    if (heading) heading.scrollIntoView();
+    // One that is drawn differently, such as a formula, is found in the text.
+    else showText(target.line);
+  }, [target]);
 
   function follow(event: React.MouseEvent) {
     // React only sees the host. The path also holds what was clicked inside.
@@ -140,7 +145,7 @@ export default function MarkdownPreview({ file, files, open }: FileViewProps) {
         .catch(() => {
           button.setAttribute(
             "title",
-            "The browser blocked copying. Select the code and press Ctrl+C.",
+            t("The browser blocked copying. Select the code and press Ctrl+C."),
           );
         });
       return;
@@ -165,7 +170,7 @@ export default function MarkdownPreview({ file, files, open }: FileViewProps) {
       ref={scroller}
       className="markdown-preview"
       role="region"
-      aria-label={`Preview of ${file.name}`}
+      aria-label={t("Preview of {name}", { name: file.name })}
       tabIndex={0}
       style={{ colorScheme: dark ? "dark" : "light" }}
       data-scheme={dark ? "dark" : "light"}

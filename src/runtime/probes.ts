@@ -1,28 +1,40 @@
-import { cppLanguage } from "@codemirror/lang-cpp";
+import { parseC } from "../editor/cSyntax.ts";
+import { parseCpp } from "../editor/cppSyntax.ts";
 import type { SyntaxNode } from "@lezer/common";
+import { t } from "../i18n/translate.ts";
+import { cppFunctions, cppProgram } from "./cppProbes.ts";
+
+export const unreadable = () =>
+  Error(
+    t(
+      "Could not parse this code for analysis. Use Run for compiler diagnostics.",
+    ),
+  );
 
 // Instrument a private build, retaining original user line numbers. Coordinates
 // are resolved before edits, including #line directives from planNotebook.
 export function probeSource(source: string, file: string, notebook: boolean) {
   if (source.length > 128 * 1024)
-    throw Error("Analysis supports up to 128 KiB of C source.");
+    throw Error(t("Analysis supports up to 128 KiB of source code."));
   const text = (node: SyntaxNode) => source.slice(node.from, node.to);
-  const tree = cppLanguage.parser.parse(source);
-  tree.iterate({
-    enter(n) {
-      if (n.type.isError)
-        throw Error(
-          "Could not parse this C code for analysis. Use Run for compiler diagnostics.",
-        );
-      if (
-        n.name === "PreprocDirective" &&
-        /^#\s*(if|else|elif|endif)/.test(text(n.node))
-      )
-        throw Error(
-          "Analysis does not support conditional compilation. Use Run instead.",
-        );
-    },
-  });
+  const cpp = cppProgram(file);
+  const tree = cpp ? parseCpp(source) : parseC(source);
+  // C++ has more that Clover can't read, so it skips only those functions.
+  if (!cpp)
+    tree.iterate({
+      enter(n) {
+        if (n.type.isError) throw unreadable();
+        if (
+          n.name === "PreprocDirective" &&
+          /^#\s*(if|else|elif|endif)/.test(text(n.node))
+        )
+          throw Error(
+            t(
+              "Analysis does not support conditional compilation. Use Run instead.",
+            ),
+          );
+      },
+    });
   const locations: { cell: number; line: number }[] = [];
   const offsets: number[] = [];
   let line = 1,
@@ -32,7 +44,7 @@ export function probeSource(source: string, file: string, notebook: boolean) {
     offsets.push(offset);
     locations.push({ cell, line: line++ });
     offset += row.length + 1;
-    const mark = notebook && row.match(/^#line (\d+) "cell-(\d+)\.c"$/);
+    const mark = notebook && row.match(/^#line (\d+) "cell-(\d+)\.(?:c|cpp)"$/);
     if (mark) {
       line = Number(mark[1]);
       cell = Number(mark[2]) - 1;
@@ -53,7 +65,7 @@ export function probeSource(source: string, file: string, notebook: boolean) {
   function insert(pos: number, extra: string) {
     size += extra.length;
     if (size > 512 * 1024)
-      throw Error("Too many probes. Try a smaller program.");
+      throw Error(t("Too many probes. Try a smaller program."));
     edits.set(pos, (edits.get(pos) ?? "") + extra);
   }
   function build(prelude: string) {
@@ -65,18 +77,21 @@ export function probeSource(source: string, file: string, notebook: boolean) {
     }
     return result + source.slice(prev);
   }
-  const functions = tree.topNode
-    .getChildren("FunctionDefinition")
-    .map((def) => {
+  const cFunctions = () =>
+    tree.topNode.getChildren("FunctionDefinition").map((def) => {
       const body = def.getChild("CompoundStatement");
       let decl = def.firstChild;
       while (decl && !decl.name.endsWith("Declarator")) decl = decl.nextSibling;
       while (decl?.name === "PointerDeclarator") decl = decl.firstChild;
       const id = decl?.getChild("Identifier");
       if (!body || !id)
-        throw Error("Unsupported function declarator. Use Run instead.");
-      return { body, fn: text(id), id };
+        throw Error(t("Unsupported function declarator. Use Run instead."));
+      return { body, fn: text(id), id, suspends: false };
     });
-  if (!functions.length) throw Error("No C functions to analyze.");
-  return { functions, text, insert, locate, build, tree };
+  const functions = cpp ? cppFunctions(tree, source) : cFunctions();
+  // The cells of a notebook are all in main, so there is nothing without it.
+  if (cpp && notebook && !functions.some(({ fn }) => fn === "main"))
+    throw unreadable();
+  if (!functions.length) throw Error(t("No functions to analyze."));
+  return { cpp, functions, text, insert, locate, build, tree };
 }

@@ -1,28 +1,31 @@
 import { TodoExplorer } from "./TodoExplorer";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
-  ChevronRight,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FilePlus2,
   FolderPlus,
   ListChecks,
   FolderOpen,
-  FileCode2,
-  Text,
-  Braces,
   PanelLeftClose,
   X,
 } from "lucide-react";
-import { outlineFunctions } from "../editor/outline";
+import type { OutlineHeading } from "../editor/outline";
+import type { Language } from "../language";
 import type { Doc, Workspace } from "../model";
+import { forward } from "./direction";
 import { Libraries } from "./Libraries";
+import type { UserLibraryCommands } from "./UserLibraries";
 import { IconButton } from "./common";
 import { FileTree, type ExplorerCommands } from "./FileTree";
-import { Fold } from "./Fold";
 import { HistoryPanel, type HistoryCommands } from "./History";
+import { Outline } from "./Outline";
 import { easeWidth, sidebarMotion } from "./motion";
 import type { useFileSelection, useFileTree } from "./useFileTree";
-import { interfaceScale, rem } from "./scale";
+import { fitWidth, setPanelWidth } from "./fitWidth";
+import "./fitWidth.css";
+import { plural, t } from "../i18n/translate";
 export type Side =
   | "Explorer"
   | "Search"
@@ -30,7 +33,6 @@ export type Side =
   | "Commit"
   | "Libraries"
   | "History"
-  | "Extensions"
   | "TODO Explorer"
   | "Variables";
 export type Location = {
@@ -39,6 +41,8 @@ export type Location = {
   line?: number;
   col?: number;
   len?: number;
+  // The heading on this line, for a Markdown file that is shown as a page.
+  heading?: OutlineHeading;
 };
 type Props = {
   side: Side;
@@ -63,9 +67,11 @@ type Props = {
   selectionMenu: (e: React.MouseEvent, files: Doc[]) => void;
   switchWorkspace?: () => void;
   renameWorkspace: () => void;
+  userLibraries: UserLibraryCommands;
   insert: (name: string) => void;
   example: (name: string, text: string) => void;
-  checkLibraries: (header?: string) => void;
+  c23: boolean;
+  checkLibraries: (language: Language, header?: string) => void;
 };
 function Search({ w, open }: { w: Workspace; open: Props["open"] }) {
   const [q, set] = useState("");
@@ -97,15 +103,20 @@ function Search({ w, open }: { w: Workspace; open: Props["open"] }) {
       <input
         autoFocus
         id="workspace-search"
-        aria-label="Search all files"
-        placeholder="Search all files"
+        aria-label={t("Search all files")}
+        placeholder={t("Search all files")}
         value={q}
         onChange={(e) => set(e.target.value)}
       />
       {q && (
         <p>
-          {found.length}
-          {found.length === 150 ? "+" : ""} matching lines
+          {found.length === 150
+            ? t("More than {count} matching lines", { count: 149 })
+            : plural(
+                found.length,
+                "{count} matching line",
+                "{count} matching lines",
+              )}
         </p>
       )}
       {found.map(({ where, line, key }) => (
@@ -120,6 +131,7 @@ function Search({ w, open }: { w: Workspace; open: Props["open"] }) {
   );
 }
 export function Sidebar(p: Props) {
+  // Here, so that a folded outline stays folded when the panel changes.
   const [outline, setOutline] = useState(true);
   const el = p.sidebarRef;
   useLayoutEffect(() => sidebarMotion(el.current!), []);
@@ -137,26 +149,6 @@ export function Sidebar(p: Props) {
     if (document.activeElement?.closest(".side-title")) el.current?.focus();
     p.selection.selectAll(on);
   }
-  const source = side === "Explorer" ? file?.source : undefined;
-  const functions = useMemo(() => outlineFunctions(source ?? ""), [source]);
-  let codeNumber = 0;
-  const outlineItems =
-    file?.cells?.map((c) => ({
-      label:
-        c.kind === "markdown"
-          ? c.source.split("\n")[0].replace(/^#+\s*/, "") || "Markdown"
-          : (c.kind === "code" ? "Code" : "Declarations") + " " + ++codeNumber,
-      Icon:
-        c.kind === "markdown" ? Text : c.kind === "code" ? FileCode2 : Braces,
-      cell: c.id,
-      line: 1,
-    })) ??
-    functions.map(({ name, line }) => ({
-      label: name + "()",
-      Icon: Braces,
-      line,
-      cell: undefined,
-    }));
   return (
     <aside
       ref={el}
@@ -181,11 +173,11 @@ export function Sidebar(p: Props) {
           <>
             <label
               className="file-check"
-              title={all ? "Deselect all files" : "Select all files"}
+              title={all ? t("Deselect all files") : t("Select all files")}
             >
               <input
                 type="checkbox"
-                aria-label="Select all files"
+                aria-label={t("Select all files")}
                 ref={(el) => {
                   if (el) el.indeterminate = !all && selection.length > 0;
                 }}
@@ -197,15 +189,20 @@ export function Sidebar(p: Props) {
               className="selection-menu"
               aria-haspopup="menu"
               disabled={!selection.length}
-              title="Actions for selected files"
+              title={t("Actions for selected files")}
               onClick={(e) => p.selectionMenu(e, selection)}
             >
-              {selection.length} selected <ChevronDown />
+              {plural(
+                selection.length,
+                "{count} selected",
+                "{count} selected||files",
+              )}
+              <ChevronDown />
             </button>
             <span className="fill" />
             <IconButton
-              label="Clear selection"
-              textLabel="Clear"
+              label={t("Clear selection")}
+              textLabel={t("Clear")}
               onClick={() => selectAll(false)}
             >
               <X />
@@ -213,7 +210,7 @@ export function Sidebar(p: Props) {
           </>
         ) : (
           <>
-            {side}
+            {side && t(side)}
             <span className="fill" />
           </>
         )}
@@ -222,34 +219,55 @@ export function Sidebar(p: Props) {
             {w.files.length > 0 && (
               <IconButton
                 className="begin-selection"
-                label="Select files"
-                textLabel="Select"
+                label={t("Select files")}
+                textLabel={t("Select")}
                 onClick={begin}
               >
                 <ListChecks />
               </IconButton>
             )}
-            <IconButton label="New file" textLabel="New" onClick={p.create}>
+            <IconButton
+              label={t("New file")}
+              textLabel={t("New")}
+              onClick={p.create}
+            >
               <FilePlus2 />
             </IconButton>
             <IconButton
-              label="New folder"
-              textLabel="Folder"
+              label={t("New folder")}
+              textLabel={t("Folder")}
               onClick={p.createFolder}
             >
               <FolderPlus />
             </IconButton>
             <IconButton
-              label="Open files"
-              textLabel="Open"
+              label={t("Open files")}
+              textLabel={t("Open")}
               onClick={p.importFiles}
             >
               <FolderOpen />
             </IconButton>
+            {p.tree.hasFolders && (
+              <IconButton
+                label={
+                  p.tree.canCollapse
+                    ? t("Collapse all folders")
+                    : t("Expand all folders")
+                }
+                textLabel={p.tree.canCollapse ? t("Collapse") : t("Expand")}
+                onClick={() => p.tree.setAllFolders(!p.tree.canCollapse)}
+              >
+                {p.tree.canCollapse ? <ChevronsDownUp /> : <ChevronsUpDown />}
+              </IconButton>
+            )}
           </>
         )}
         {p.narrow && (
-          <IconButton label="Close sidebar" textLabel="Close" onClick={p.close}>
+          <IconButton
+            label={t("Close sidebar")}
+            textLabel={t("Close")}
+            onClick={p.close}
+          >
             <PanelLeftClose />
           </IconButton>
         )}
@@ -267,27 +285,12 @@ export function Sidebar(p: Props) {
             switchWorkspace={p.switchWorkspace}
             renameWorkspace={p.renameWorkspace}
           />
-          <button
-            className="outline-title"
-            onClick={() => setOutline(!outline)}
-          >
-            {outline ? <ChevronDown /> : <ChevronRight />}Outline
-          </button>
-          <Fold open={outline} className="outline">
-            {file && outlineItems.length ? (
-              outlineItems.map(({ label, Icon, line, cell }, i) => (
-                <button
-                  key={i}
-                  onClick={() => p.open({ doc: file, line, cell })}
-                >
-                  <Icon />
-                  {label}
-                </button>
-              ))
-            ) : (
-              <small>No symbols</small>
-            )}
-          </Fold>
+          <Outline
+            file={file}
+            open={p.open}
+            shown={outline}
+            show={setOutline}
+          />
         </>
       )}
       {side === "TODO Explorer" && (
@@ -297,6 +300,9 @@ export function Sidebar(p: Props) {
       {side === "Libraries" && (
         <Libraries
           file={file}
+          files={w.files}
+          c23={p.c23}
+          own={p.userLibraries}
           insert={p.insert}
           example={p.example}
           check={p.checkLibraries}
@@ -306,24 +312,16 @@ export function Sidebar(p: Props) {
       {p.children}
       <div
         className="side-size"
+        title={t("Drag to resize, double-click to fit the names")}
+        onDoubleClick={() => fitWidth(el.current!)}
         onPointerDown={(e) => {
           const start = e.clientX,
             node = el.current!,
-            width = node.clientWidth,
-            scale = interfaceScale();
+            width = node.clientWidth;
           // Follow the pointer exactly instead of easing after it.
           node.dataset.resizing = "";
           const resize = (ev: PointerEvent) =>
-            el.current?.style.setProperty(
-              "--sw",
-              rem(
-                Math.max(
-                  188,
-                  Math.min(innerWidth * 0.45, width + ev.clientX - start) /
-                    scale,
-                ),
-              ),
-            );
+            setPanelWidth(node, width + forward(ev.clientX - start));
           window.addEventListener("pointermove", resize);
           window.addEventListener(
             "pointerup",

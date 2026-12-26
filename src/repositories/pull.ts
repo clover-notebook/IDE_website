@@ -1,3 +1,4 @@
+import { isNotebook } from "../language.ts";
 import { docFromBytes } from "../contents.ts";
 import type { OpenedRepository, Workspace } from "../model.ts";
 import { parents } from "../paths.ts";
@@ -14,6 +15,7 @@ import type { RemoteWorkspace } from "../sync/remote.ts";
 import { readTree } from "../sync/tree.ts";
 import { filesWithConflicts } from "./conflicts.ts";
 import { mergeDoc } from "./merge.ts";
+import { t } from "../i18n/translate.ts";
 
 export type PullReport = {
   // Everything that changed here, conflicts included.
@@ -50,7 +52,7 @@ export async function pullChanges(
     if (filesWithConflicts(w.files).length)
       throw new GitHubError(
         "other",
-        "Solve the conflicts you have first, then get the newer changes.",
+        t("Solve the conflicts you have first, then get the newer changes."),
       );
     const local = await readContents(w, hashKind(head.commit));
     // Clover's own way to write a notebook is not an edit.
@@ -103,6 +105,7 @@ export async function pullChanges(
     const next: OpenedRepository = {
       ...opened,
       path: repository.connection.path,
+      branch: repository.connection.branch,
       isPrivate: repository.connection.isPrivate ?? opened.isPrivate,
       commit: head.commit,
       files: Object.fromEntries(files),
@@ -149,7 +152,7 @@ async function readRewritten(
   );
   const rewritten: Record<string, string> = {};
   for (const [path, sha] of files) {
-    if (!path.endsWith(".ccnb")) continue;
+    if (!isNotebook(path)) continue;
     const bytes = incoming.get(sha);
     const written = bytes
       ? await blobSha(syncedBytes(docFromBytes(path, bytes)), hashKind(sha))

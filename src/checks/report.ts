@@ -1,5 +1,7 @@
 // Counts and describes the results of a library check.
+import { languageNames, type Language } from "../language.ts";
 import type { Result, Status } from "./run.ts";
+import { formatNumber, t } from "../i18n/translate.ts";
 
 export type Report = { header: string; results: Result[] };
 export type Counts = Record<Status, number>;
@@ -13,23 +15,27 @@ export function count(results: Result[]) {
 
 export function summary({ works, broken, unavailable }: Counts) {
   return [
-    works && `${works.toLocaleString("en")} working`,
-    unavailable && `${unavailable.toLocaleString("en")} not available`,
-    broken && `${broken.toLocaleString("en")} not working`,
+    works && t("{count} working", { count: formatNumber(works) }),
+    unavailable &&
+      t("{count} not available", { count: formatNumber(unavailable) }),
+    broken && t("{count} not working", { count: formatNumber(broken) }),
   ]
     .filter(Boolean)
     .join(" · ");
 }
+
+export const checkedLanguage = (language: Language, c23: boolean) =>
+  language === "c" && c23 ? "C23" : languageNames[language];
 
 const labels: Record<Status, string> = {
   works: "WORKS",
   broken: "NOT WORKING",
   unavailable: "NOT AVAILABLE",
 };
-export function reportText(reports: Report[]) {
+export function reportText(reports: Report[], language: Language, c23 = false) {
   const all = summary(count(reports.flatMap((r) => r.results)));
   return [
-    `Library check · ${all}`,
+    `Library check in ${checkedLanguage(language, c23)} · ${all}`,
     ...reports.map(({ header, results }) =>
       [
         `${header} · ${summary(count(results))}`,

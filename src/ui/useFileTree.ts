@@ -1,28 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { revealed, sortedByName, treeRows, type TreeRow } from "../explorer";
-import type { Doc, Workspace } from "../model";
+import {
+  editedRows,
+  folderStates,
+  movedFolder,
+  revealed,
+  sortedByName,
+  treeRows,
+  type TreeRow,
+} from "../explorer";
+import { allFolders, type Doc, type Workspace } from "../model";
 import { toggleItem, type Selection } from "../selection";
 
 // Which folders are open. Lives above the sidebar, which unmounts when hidden.
+// All are closed at first, so that a big project does not flood the Explorer.
 export function useFileTree(w: Workspace) {
-  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const [expanded, setExpanded] = useState(new Set<string>());
   const [open, setOpen] = useState(true);
-  const rows = useMemo(() => treeRows(w, collapsed), [w, collapsed]);
-  const reveal = (path: string) => setCollapsed((old) => revealed(old, path));
+  const last = useRef<{
+    w: Workspace;
+    expanded: Set<string>;
+    rows: TreeRow[];
+  }>(undefined);
+  const rows = useMemo(() => {
+    const old = last.current;
+    return (
+      (old?.expanded === expanded && editedRows(old.rows, old.w, w)) ||
+      treeRows(w, expanded)
+    );
+  }, [w, expanded]);
+  last.current = { w, expanded, rows };
+  const folders = useMemo(() => folderStates(rows), [rows]);
+  const reveal = (path: string) => setExpanded((old) => revealed(old, path));
   const active = w.files.find((f) => f.id === w.active)?.name;
+  // Not for the file that is open at first, which would open its folders.
+  const shown = useRef(active);
   useEffect(() => {
-    if (active) reveal(active);
+    if (active && active !== shown.current) reveal(active);
+    shown.current = active;
   }, [active]);
   return {
     rows,
     open,
     setOpen,
     reveal,
+    moveFolder: (from: string, to: string) =>
+      setExpanded((old) => movedFolder(old, from, to)),
+    hasFolders: folders.anyOpen || folders.anyClosed,
+    // With the whole list folded away, no folder is on show.
+    canCollapse: open && folders.anyOpen,
+    canExpand: !open || folders.anyClosed,
+    setAllFolders(expand: boolean) {
+      setOpen(true);
+      setExpanded(new Set(expand ? allFolders(w) : []));
+    },
     setFolder: (path: string, expand: boolean) =>
-      setCollapsed((old) => {
+      setExpanded((old) => {
         const next = new Set(old);
-        if (expand) next.delete(path);
-        else next.add(path);
+        if (expand) next.add(path);
+        else next.delete(path);
         return next;
       }),
   };

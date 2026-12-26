@@ -318,10 +318,12 @@ dialog {
 }
 .app-menu {
   position: fixed;
-  width: 246px;
+  width: max-content;
+  min-width: 246px;
+  max-width: min(420px, calc(100vw - 12px));
 }
 .file-menu {
-  width: 224px;
+  min-width: 224px;
 }
 .file-menu button {
   position: relative;
@@ -363,36 +365,10 @@ dialog {
 .mode-picker [aria-pressed="true"] svg {
   color: var(--accent);
 }
-.pending-standard:disabled {
-  cursor: help;
-  color: var(--muted);
-  opacity: 1;
-}
-.standard-status,
-.standard-year,
-.standard-note {
+.standard-year {
   font-size: 11.5px;
   color: var(--muted);
-}
-.standard-year {
   font-variant-numeric: tabular-nums;
-}
-#standard-hint {
-  display: none;
-  padding: 3px 10px 9px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--soft);
-}
-.pending-standard:hover ~ #standard-hint {
-  display: block;
-}
-.standard-note {
-  margin: 8px 0 0;
-  line-height: 1.45;
-}
-.pref option:disabled {
-  color: var(--muted);
 }
 .dock-menu {
   top: 35px;
@@ -511,12 +487,25 @@ dialog h2 {
   margin-top: 4px;
   font-size: 11.5px;
 }
+.language-icon {
+  width: 15px;
+  height: 15px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  color: var(--accent);
+}
 .pref select,
 .pref input[type="text"] {
   min-width: 85px;
   width: auto;
   max-width: 47%;
   flex: none;
+}
+.pref-button {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  background: var(--field);
 }
 .commands {
   max-height: 48vh;
@@ -913,6 +902,7 @@ dialog h2 {
   }
   .std,
   .layout-btns,
+  .top > .checks,
   .minor,
   .term-tools .icon:nth-child(2) {
     display: none;
@@ -960,11 +950,24 @@ dialog h2 {
 .saved[aria-busy="true"] {
   --save-highlight: var(--soft);
 }
+.saved.low {
+  color: var(--warn);
+}
 .saved.error {
   color: var(--bad);
   --save-highlight: var(--bad);
 }
 
+.problems .problem-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 0 10px 8px;
+}
+.problems .problem-fixes button {
+  width: auto;
+  padding: 0;
+}
 .problems .format-hint {
   flex-basis: 100%;
   color: var(--accent);

@@ -7,7 +7,9 @@
 // The title names the features it covers. Comments at the top of the body can
 // describe what happens outside the C program, such as `// prints: text`.
 import type { Chart } from "../charts.ts";
-import type { Series } from "../model.ts";
+import { cHeader } from "../cppHeaders.ts";
+import type { Language } from "../language.ts";
+import type { CppStandard, Series } from "../model.ts";
 import type { Controls } from "../runtime/protocol.ts";
 
 export type Shape = [
@@ -31,6 +33,10 @@ export type Expected = {
   errors?: string;
   // The exit code, or a deliberate crash, that ends the program
   exits?: number;
+  // The C++ standard that it needs, if that is not the default one
+  standard?: CppStandard;
+  // C23 does not have it anymore
+  removed?: "c23";
   traps?: boolean;
   draws?: Shape[];
   plots?: Series[];
@@ -51,6 +57,8 @@ export type Check = {
 export type CheckFile = { lines: string[]; checks: Check[] };
 
 const keys = {
+  standard: "text",
+  removed: "text",
   input: "text",
   prints: "text",
   errors: "text",
@@ -104,9 +112,17 @@ export function parseChecks(source: string): CheckFile {
   return { lines, checks };
 }
 
+/** The checks for a standard: C23 also removed a few names. */
+export const checksIn = ({ checks }: CheckFile, c23: boolean) =>
+  c23 ? checks.filter(({ expected }) => expected.removed !== "c23") : checks;
+
 // Keep only the selected checks. Removed ones leave blank lines behind, so
 // compiler messages still point at the right line of the check file.
-export function checkProgram({ lines, checks }: CheckFile, selected: Check[]) {
+export function checkProgram(
+  { lines, checks }: CheckFile,
+  selected: Check[],
+  language: Language = "c",
+) {
   const output = [...lines];
   for (const check of checks) {
     const index = selected.indexOf(check);
@@ -118,10 +134,35 @@ export function checkProgram({ lines, checks }: CheckFile, selected: Check[]) {
       );
   }
   const list = selected.map((_, i) => `clover_check_${i}`).join(", ");
+  // main.c is always C, and C++ gives constants a name for one file only.
+  const shared =
+    language === "c++"
+      ? `extern "C" { extern int (*const clover_checks[])(void); extern const int clover_check_count; }\n`
+      : "";
   return `#include "check.h"
-#line 1
+${shared}#line 1 "check.c"
 ${output.join("\n")}
 int (*const clover_checks[])(void) = {${list || "0"}};
 const int clover_check_count = ${selected.length};
 `;
+}
+
+/**
+ * The check files of a library, from this folder. Those of C also have to work
+ * in C++, where cpp/ can have more, and in C23, where c23/ has what it added. The standard library has cpp/std/. `known` has every path, with "./" before it.
+ */
+export function checkFiles(
+  header: string,
+  language: Language,
+  known: Record<string, unknown>,
+  c23 = false,
+) {
+  const fromC = cHeader(header);
+  if (!header.endsWith(".h") && !fromC) return [`cpp/std/${header}.cpp`];
+  if (fromC) header = fromC;
+  const stem = header.slice(header.lastIndexOf("/") + 1).replace(/\.h$/, "");
+  const files = [`c/${stem}.c`];
+  if (language === "c++") files.push(`cpp/${stem}.cpp`);
+  else if (c23) files.push(`c23/${stem}.c`);
+  return files.filter((path) => "./" + path in known);
 }

@@ -4,6 +4,7 @@ import { readContents } from "../sync/content.ts";
 import { GitHubError, type Repository } from "../sync/github.ts";
 import { readTree, replaces } from "../sync/tree.ts";
 import { filesWithConflicts } from "./conflicts.ts";
+import { listOf, t } from "../i18n/translate.ts";
 
 export type Change = {
   path: string;
@@ -52,6 +53,13 @@ export async function listChanges(
   return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
+export type CommitText = { title: string; description: string };
+
+// Git takes the first line as the title and the text after an empty line as the
+// description.
+export const commitMessage = ({ title, description }: CommitText) =>
+  [title.trim(), description.trim()].filter(Boolean).join("\n\n");
+
 // Save every change as one commit on the opened branch. Returns what the
 // workspace is based on from then on.
 export async function commitChanges(
@@ -64,7 +72,10 @@ export async function commitChanges(
   if (conflict)
     throw new GitHubError(
       "other",
-      `${conflict.doc.name} still has a conflict. Choose a version in the file, then commit.`,
+      t(
+        "{name} still has a conflict. Choose a version in the file, then commit.",
+        { name: conflict.doc.name },
+      ),
     );
   const head = await repository.head();
   const { files, blocked } = readTree(head.entries);
@@ -85,7 +96,10 @@ export async function commitChanges(
   if (clash)
     throw new GitHubError(
       "other",
-      `${clash.path} would replace a file on GitHub that Clover can't open. Rename it, then commit again.`,
+      t(
+        "{path} would replace a file on GitHub that Clover can't open. Rename it, then commit again.",
+        { path: clash.path },
+      ),
     );
 
   let commit = head.commit;
@@ -135,10 +149,12 @@ async function checkMoved(
     })
     .sort();
   if (!unseen.length) return;
-  const more = unseen.length > 3 ? ` and ${unseen.length - 3} more` : "";
   throw new GitHubError(
     "moved",
-    `Someone changed ${opened.branch} on GitHub since you opened it: ${unseen.slice(0, 3).join(", ")}${more}. Nothing was committed. Get the changes first, then commit.`,
+    t(
+      "Someone changed {branch} on GitHub since you opened it: {files}. Nothing was committed. Get the changes first, then commit.",
+      { branch: opened.branch, files: listOf(unseen) },
+    ),
   );
 }
 

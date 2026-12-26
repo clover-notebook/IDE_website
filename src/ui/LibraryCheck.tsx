@@ -7,23 +7,31 @@ import {
   Save,
   TriangleAlert,
 } from "lucide-react";
-import { catalog } from "../catalog";
+import { catalogOf } from "../catalog";
 import { checkLibraries } from "../checks/browser";
-import { count, reportText, summary, type Report } from "../checks/report";
+import {
+  checkedLanguage,
+  count,
+  reportText,
+  summary,
+  type Report,
+} from "../checks/report";
 import type { Status } from "../checks/run";
+import type { Language } from "../language";
 import { err } from "../runtime/protocol";
 import { download, Modal, TextOnly } from "./common";
 import "./libraryCheck.css";
+import { msg, t, translateMessage } from "../i18n/translate";
 
 const marks = {
-  works: [CircleCheck, "mint", "Works"],
-  unavailable: [TriangleAlert, "warning", "Not available"],
-  broken: [CircleX, "error", "Not working"],
+  works: [CircleCheck, "mint", msg("Works")],
+  unavailable: [TriangleAlert, "warning", msg("Not available")],
+  broken: [CircleX, "error", msg("Not working")],
 } as const;
 
 function Mark({
   status,
-  label = marks[status][2],
+  label = t(marks[status][2]),
 }: {
   status: Status;
   label?: string;
@@ -52,7 +60,7 @@ function Library({ header, results }: Report) {
         <Mark
           status={status}
           label={
-            status === "unavailable" && counts.works ? "Partial" : undefined
+            status === "unavailable" && counts.works ? t("Partial") : undefined
           }
         />
         <b>{header}</b>
@@ -66,7 +74,11 @@ function Library({ header, results }: Report) {
               <Mark status={status} />
               <div>
                 <code>{title}</code>
-                {detail && <pre className={marks[status][1]}>{detail}</pre>}
+                {detail && (
+                  <pre className={marks[status][1]}>
+                    {translateMessage(detail)}
+                  </pre>
+                )}
               </div>
             </li>
           ))}
@@ -75,31 +87,44 @@ function Library({ header, results }: Report) {
   );
 }
 
-export function LibraryCheck({
+export default function LibraryCheck({
   header,
+  language,
+  c23,
   close,
 }: {
   header?: string;
+  language: Language;
+  c23: boolean;
   close: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [reports, setReports] = useState<Report[]>([]);
   const [activity, setActivity] = useState<string>();
   const [error, setError] = useState<string>();
-  const headers = header ? [header] : catalog.map((entry) => entry.header);
+  const headers = header
+    ? [header]
+    : catalogOf(language, c23).map((entry) => entry.header);
 
   // Closing the dialog stops the check.
   useEffect(() => {
     const stop = new AbortController();
     setReports([]);
     setError(undefined);
-    setActivity("Starting the compiler…");
-    checkLibraries(headers, stop.signal, {
-      loading: (percent) => setActivity(`Loading the compiler… ${percent}%`),
-      start: (current) => setActivity(`Checking ${current}…`),
-      done: (current, results) =>
-        setReports((previous) => [...previous, { header: current, results }]),
-    })
+    setActivity(t("Starting the compiler…"));
+    checkLibraries(
+      headers,
+      stop.signal,
+      {
+        loading: (percent) =>
+          setActivity(t("Loading the compiler… {percent}%", { percent })),
+        start: (current) => setActivity(t("Checking {current}…", { current })),
+        done: (current, results) =>
+          setReports((previous) => [...previous, { header: current, results }]),
+      },
+      language,
+      c23,
+    )
       .catch((reason) => {
         if (!stop.signal.aborted) setError(err(reason));
       })
@@ -107,26 +132,32 @@ export function LibraryCheck({
         if (!stop.signal.aborted) setActivity(undefined);
       });
     return () => stop.abort();
-  }, [header, attempt]);
+  }, [header, language, c23, attempt]);
 
   const total = summary(count(reports.flatMap((r) => r.results)));
   return (
-    <Modal title={header ? `Check ${header}` : "Check libraries"} close={close}>
+    <Modal
+      title={header ? t("Check {header}", { header }) : t("Check libraries")}
+      close={close}
+    >
       <div className="library-check">
         <p>
-          Each feature runs in a small C program in this browser. Your files and
-          sessions are not touched.
+          {t(
+            "Each feature runs in a small {language} program in this browser. Your files and sessions are not touched.",
+            { language: checkedLanguage(language, c23) },
+          )}
         </p>
         {activity && (
           <progress
-            aria-label="Libraries checked"
+            aria-label={t("Libraries checked")}
             max={headers.length}
             value={reports.length}
           />
         )}
         <p role="status">
           {activity && <LoaderCircle className="spin" />}
-          {activity ?? (error ? "The check stopped." : "Check complete.")}{" "}
+          {activity ??
+            (error ? t("The check stopped.") : t("Check complete."))}{" "}
           {total}
         </p>
         {error && <p className="error">{error}</p>}
@@ -139,14 +170,19 @@ export function LibraryCheck({
           <div className="actions">
             <button
               disabled={!reports.length}
-              onClick={() => download("library-check.txt", reportText(reports))}
+              onClick={() =>
+                download(
+                  "library-check.txt",
+                  reportText(reports, language, c23),
+                )
+              }
             >
               <Save />
-              Save report
+              {t("Save report")}
             </button>
             <button className="primary" onClick={() => setAttempt(attempt + 1)}>
               <RefreshCw />
-              Check again
+              {t("Check again")}
             </button>
           </div>
         )}

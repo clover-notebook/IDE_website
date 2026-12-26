@@ -225,7 +225,7 @@ test("nested workspace headers, header cycles, private names and project definit
   );
 });
 
-test("C++ project maps resolve names across implementation files and shared headers without mixing C projects", () => {
+test("project maps resolve names across C and C++ implementation files and shared headers", () => {
   const doc = newDoc(
     "app.cpp",
     '#include "math.hpp"\nint main(){return score::scale(7);}',
@@ -254,11 +254,14 @@ test("C++ project maps resolve names across implementation files and shared head
   assert.equal(graph.symbols[call.inputs![0].parameter].name, "n");
   assert.deepEqual(
     mapSources(c, files, true).map((f) => f.name),
-    ["plain.c", "math.hpp"],
+    ["plain.c", "app.cpp", "math.hpp", "math.cc", "more.cxx", "unit.C"],
   );
   assert.deepEqual(
     graph.symbols.filter((s) => s.kind === "Global").map((s) => s.name),
     ["extra", "other"],
+  );
+  assert.ok(
+    graph.symbols.some((s) => s.name === "plain" && s.site?.file === c.id),
   );
 });
 

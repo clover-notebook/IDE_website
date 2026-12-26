@@ -1,28 +1,65 @@
 import { useState, type ReactNode } from "react";
 import { Appearance } from "./Appearance";
+import { CodeFontControl } from "./CodeFontControl";
 import { Modal } from "./common";
 import { MinimapControls } from "./MinimapControls";
 import {
   standards,
   standardYears,
-  availableStandard,
-  comingSoon,
-  c23Preview,
+  cppStandards,
+  cppStandardYears,
+  restoreCppStandard,
+  restoreStandard,
   type Settings,
 } from "../model";
+import {
+  strictnessDetails,
+  strictnessLevels,
+  strictnessNames,
+  strictnessOptions,
+} from "../strictness";
 import { docks } from "./Terminal";
+import { msg, plural, t } from "../i18n/translate";
 import {
   CodeXml,
   SquareTerminal,
   SlidersHorizontal,
   Palette,
 } from "lucide-react";
+import { LanguageControl } from "./LanguageControl";
+const tabs = [msg("Editor"), msg("Compiler"), msg("Terminal"), msg("Theme")];
+// Settings save these English names, and the interface shows them translated.
+const choices: Record<
+  Settings["parameterHelp"] | Settings["reveal"] | Settings["dock"],
+  string
+> = {
+  "Hold Ctrl": msg("Hold Ctrl"),
+  Automatic: msg("Automatic"),
+  Off: msg("Off"),
+  "On run": msg("On run"),
+  "On input or error": msg("On input or error"),
+  Manual: msg("Manual"),
+  Bottom: msg("Bottom"),
+  Right: msg("Right"),
+  Floating: msg("Floating"),
+  "Full screen": msg("Full screen"),
+};
 const optimizationDetails: Record<Settings["optimization"], string> = {
-  "0": "Clang can make your program faster or smaller. Leave this off for quick builds and easier debugging.",
-  "1": "Basic optimizations can speed up your program with little extra compile time.",
-  "2": "Clang applies most speed optimizations. Builds take longer, but your program may run faster.",
-  "3": "Clang tries extra optimizations for speed. Builds may take longer and produce a larger file.",
-  s: "Clang favors a smaller WebAssembly file while keeping most speed optimizations.",
+  "0": msg(
+    "Clang can make your program faster or smaller. Leave this off for quick builds and easier debugging.",
+  ),
+  "1": msg(
+    "Basic optimizations can speed up your program with little extra compile time.",
+  ),
+  "2": msg(
+    "Clang applies most speed optimizations. Builds take longer, but your program may run faster.",
+  ),
+  "3": msg(
+    "Clang tries extra optimizations for speed. Builds may take longer and produce a larger file.",
+  ),
+  s: msg(
+    "Clang favors a smaller WebAssembly file while keeping most speed optimizations.",
+  ),
 };
 
 type Props = {
@@ -30,6 +67,9 @@ type Props = {
   change: (s: Partial<Settings>) => void;
   close: () => void;
   start: number;
+  openSetup: () => void;
+  openProject: () => void;
+  startTour: () => void;
 };
 function Row({
   name,
@@ -50,7 +90,15 @@ function Row({
     </label>
   );
 }
-export function Preferences({ s, change, close, start }: Props) {
+export function Preferences({
+  s,
+  change,
+  close,
+  start,
+  openSetup,
+  openProject,
+  startTour,
+}: Props) {
   const [tab, go] = useState(start);
   function options<K extends keyof Settings>(
     key: K,
@@ -82,7 +130,7 @@ export function Preferences({ s, change, close, start }: Props) {
     );
   }
   return (
-    <Modal title="Settings" close={close} page={tab}>
+    <Modal title={t("Settings")} close={close} page={tab}>
       <nav className="pref-tabs">
         {[SlidersHorizontal, CodeXml, SquareTerminal, Palette].map(
           (Icon, i) => (
@@ -92,43 +140,67 @@ export function Preferences({ s, change, close, start }: Props) {
               onClick={() => go(i)}
             >
               <Icon />
-              {["Editor", "Compiler", "Terminal", "Theme"][i]}
+              {t(tabs[i])}
             </button>
           ),
         )}
       </nav>
       {tab === 0 && (
         <>
-          <Row name="Font size" detail="JetBrains Mono">
+          <LanguageControl
+            language={s.language}
+            change={(language) => change({ language })}
+          />
+          <CodeFontControl
+            font={s.codeFont}
+            change={(codeFont) => change({ codeFont })}
+          />
+          <Row name={t("Font size")}>
             {options(
               "font",
               [11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24],
-              (n) => n + " px",
+              (n) => t("{size} px", { size: n }),
             )}
           </Row>
-          <Row name="Indentation">
-            {options("indent", [2, 3, 4, 8], (n) => n + " spaces")}
+          <Row
+            name={t("Font ligatures")}
+            detail={t("Draw pairs such as != and <= as one symbol.")}
+          >
+            {check("ligatures")}
+          </Row>
+          <Row name={t("Indentation")}>
+            {options("indent", [2, 3, 4, 8], (n) =>
+              plural(n, "{count} space", "{count} spaces"),
+            )}
           </Row>
           <Row
-            name="Inline errors and warnings"
-            detail="Show Clang messages beside the code after a build."
+            name={t("Find mistakes while you type")}
+            detail={t("Clang underlines them shortly after you pause.")}
+          >
+            {check("liveCheck")}
+          </Row>
+          <Row
+            name={t("Inline errors and warnings")}
+            detail={t("Show the messages of Clang beside the code.")}
           >
             {check("inlineErrors")}
           </Row>
           <Row
-            name="Function parameters"
-            detail="Show the argument list while typing or hold Alt over a call. Ctrl+Shift+Space opens it on demand."
+            name={t("Function parameters")}
+            detail={t(
+              "Show the argument list while typing or hold Ctrl over a call. Ctrl+Shift+Space opens it on demand.",
+            )}
           >
-            {options("parameterHelp", [
-              "Hold Alt",
-              "Automatic",
-              "Off",
-            ] as const)}
+            {options(
+              "parameterHelp",
+              ["Hold Ctrl", "Automatic", "Off"] as const,
+              (choice) => t(choices[choice]),
+            )}
           </Row>
-          <Row name="Wrap long lines">{check("wrap")}</Row>
+          <Row name={t("Wrap long lines")}>{check("wrap")}</Row>
           <Row
-            name="Suggest completions"
-            detail="Ctrl+Space always opens suggestions."
+            name={t("Suggest completions")}
+            detail={t("Ctrl+Space always opens suggestions.")}
           >
             {check("autoComplete")}
           </Row>
@@ -137,100 +209,155 @@ export function Preferences({ s, change, close, start }: Props) {
             change={(minimapLook) => change({ minimapLook })}
             hidden={!s.minimap}
           />
+          <Row name={t("Guided tour")} detail={t("Shows where everything is.")}>
+            <button type="button" className="pref-button" onClick={startTour}>
+              {t("Start")}
+            </button>
+          </Row>
         </>
       )}
       {tab === 1 && (
         <>
-          <Row name="C standard" detail="Clang 22.1.8 · wasm32-wasi">
+          <Row name={t("C standard")} detail={"Clang 22.1.8 · wasm32-wasi"}>
             <select
               value={s.standard}
-              aria-describedby={c23Preview ? undefined : "standard-note"}
-              onChange={(e) => {
-                const standard = e.currentTarget.value;
-                if (availableStandard(standard)) change({ standard });
-              }}
+              onChange={(e) =>
+                change({ standard: restoreStandard(e.currentTarget.value) })
+              }
             >
-              {standards.map((id) => {
-                const disabled = !availableStandard(id);
-                return (
-                  <option
-                    key={id}
-                    value={id}
-                    disabled={disabled}
-                    title={disabled ? comingSoon : undefined}
-                  >
-                    {id.toUpperCase()}
-                    {standardYears[id] && ` · ${standardYears[id]}`}
-                    {disabled && " · Coming soon"}
-                  </option>
-                );
-              })}
+              {standards.map((id) => (
+                <option key={id} value={id}>
+                  {id.toUpperCase()}
+                  {standardYears[id] && ` · ${standardYears[id]}`}
+                </option>
+              ))}
             </select>
           </Row>
-          {!c23Preview && (
-            <p id="standard-note" className="standard-note" title={comingSoon}>
-              C23 and GNU23 are coming soon. Library support is still in
-              development.
-            </p>
-          )}
-          <Row name="Optimization" detail={optimizationDetails[s.optimization]}>
+          <Row name={t("C++ standard")} detail={"Clang 22.1.8 · libc++ 23.1.2"}>
+            <select
+              value={s.cppStandard}
+              onChange={(e) =>
+                change({
+                  cppStandard: restoreCppStandard(e.currentTarget.value),
+                })
+              }
+            >
+              {cppStandards.map((id) => (
+                <option key={id} value={id}>
+                  {id.toUpperCase()}
+                  {cppStandardYears[id] && ` · ${cppStandardYears[id]}`}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row
+            name={t("Optimization")}
+            detail={t(optimizationDetails[s.optimization])}
+          >
             {options(
               "optimization",
               ["0", "1", "2", "3", "s"] as const,
               (n) => "-O" + n,
             )}
           </Row>
-          <Row name="Extra warnings" detail="-Wall and -Wextra">
-            {check("warnings")}
+          <Row
+            name={t("Strictness")}
+            detail={[
+              t(strictnessDetails[s.strictness]),
+              strictnessOptions(s.strictness),
+            ].join(" ")}
+          >
+            {options("strictness", strictnessLevels, (level) =>
+              t(strictnessNames[level]),
+            )}
           </Row>
           <Row
-            name="Link all C files"
-            detail="Build every .c file, not only the ones a program needs. Use a single main."
+            name={t("Run with checks")}
+            detail={t(
+              "Stop at the first mistake with memory or numbers and show its line. Programs run slower with it.",
+            )}
+          >
+            {check("runChecks")}
+          </Row>
+          <Row
+            name={t("Guided setup")}
+            detail={t("Choose the standards and the strictness with examples.")}
+          >
+            <button type="button" className="pref-button" onClick={openSetup}>
+              {t("Open")}
+            </button>
+          </Row>
+          <Row
+            name={t("Project settings")}
+            detail={t("Header folders and defines of this workspace.")}
+          >
+            <button type="button" className="pref-button" onClick={openProject}>
+              {t("Open")}
+            </button>
+          </Row>
+          <Row
+            name={t("Link all source files")}
+            detail={t(
+              "Build every C and C++ file, not only the ones a program needs. Use a single main.",
+            )}
           >
             {check("project")}
           </Row>
           <Row
-            name="Program arguments"
-            detail="Quote values containing spaces."
+            name={t("Program arguments")}
+            detail={t("Quote values containing spaces.")}
           >
             <input
               type="text"
-              placeholder='--name "Clover"'
+              placeholder={'--name "Clover"'}
               value={s.args}
               onChange={(e) => change({ args: e.target.value })}
             />
           </Row>
-          <Row name="Run timeout" detail="Pauses for terminal input.">
+          <Row name={t("Run timeout")} detail={t("Pauses for terminal input.")}>
             {options("limit", [5, 15, 30, 60, 120, 300, 0], (n) =>
-              n ? n + " seconds" : "Unlimited",
+              n
+                ? plural(n, "{count} second", "{count} seconds")
+                : t("Unlimited"),
             )}
           </Row>
         </>
       )}
       {tab === 2 && (
         <>
-          <Row name="Terminal position">{options("dock", docks)}</Row>
-          <Row
-            name="Open terminal"
-            detail="Notebooks use inline output. Input and errors open the panel unless set to Manual."
-          >
-            {options("reveal", [
-              "On run",
-              "On input or error",
-              "Manual",
-            ] as const)}
+          <Row name={t("Terminal position")}>
+            {options("dock", docks, (dock) => t(choices[dock]))}
           </Row>
-          <Row name="Clear before each run">{check("clear")}</Row>
+          <Row
+            name={t("Open terminal")}
+            detail={t(
+              "Notebooks use inline output. Input and errors open the panel unless set to Manual.",
+            )}
+          >
+            {options(
+              "reveal",
+              ["On run", "On input or error", "Manual"] as const,
+              (choice) => t(choices[choice]),
+            )}
+          </Row>
+          <Row name={t("Clear before each run")}>{check("clear")}</Row>
+          <Row
+            name={t("Plants in the empty terminal")}
+            detail={t("A soft animation that makes way for your output.")}
+          >
+            {check("terminalLife")}
+          </Row>
           <p className="muted note">
-            Press Enter to send a line of input. Ctrl+D sends end of file. Use
-            Ctrl+` to toggle the terminal.
+            {t(
+              "Press Enter to send a line of input. Ctrl+D sends end of file. Use Ctrl+` to toggle the terminal.",
+            )}
           </p>
         </>
       )}
       {tab === 3 && <Appearance settings={s} change={change} />}
       <div className="actions">
         <button className="primary" onClick={close}>
-          Done
+          {t("Done")}
         </button>
       </div>
     </Modal>

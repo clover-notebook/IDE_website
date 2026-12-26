@@ -7,9 +7,27 @@ import {
   type Cell,
   type Doc,
   type Workspace,
+  staleCell,
+  unique,
 } from "./model.ts";
 import { editedCells } from "./notebook.ts";
-import { basename, dirname, isInside, join, parents } from "./paths.ts";
+import {
+  isCodeFile,
+  isSource,
+  isNotebook,
+  languageOf,
+  notebookName,
+  type Language,
+} from "./language.ts";
+import {
+  basename,
+  dirname,
+  isInside,
+  join,
+  parents,
+  splitExtension,
+} from "./paths.ts";
+import { t } from "./i18n/translate.ts";
 
 // Pure workspace updates. Keep React and the DOM out of this module so that
 // every rule here stays testable with plain `node --test`.
@@ -177,10 +195,37 @@ export function renameFolder(
   };
 }
 
+// The extension of a notebook decides its language, so its results may be those
+// of another one.
+export function renameDoc(doc: Doc, name: string): Doc {
+  if (!doc.cells || splitExtension(name)[1] === splitExtension(doc.name)[1])
+    return { ...doc, name };
+  const renamed = { ...doc, name, language: undefined };
+  return languageOf(renamed) === languageOf(doc)
+    ? renamed
+    : { ...renamed, cells: doc.cells.map(staleCell) };
+}
+
+/** The free name that makes a .c file C++. */
+export const cppName = (w: Workspace, doc: Doc) =>
+  unique(doc.name.replace(/\.c$/, ".cpp"), w.files, w.folders);
+
+/** A notebook with the name that puts it in this language. */
+export function inLanguage(w: Workspace, doc: Doc, language: Language): Doc {
+  const name = notebookName(doc.name, language);
+  return {
+    ...renameDoc(
+      doc,
+      name === doc.name ? name : unique(name, w.files, w.folders),
+    ),
+    language: undefined,
+  };
+}
+
 export function renameFile(w: Workspace, id: string, name: string) {
   return keepFolders(
     w,
-    patchDoc(w, id, (doc) => ({ ...doc, name })),
+    patchDoc(w, id, (doc) => renameDoc(doc, name)),
   );
 }
 
@@ -205,7 +250,10 @@ export function moveFilesProblem(w: Workspace, docs: Doc[], folder: string) {
   for (const doc of docs) {
     const path = join(folder, basename(doc.name));
     if (taken.has(path.toLowerCase()))
-      return `${basename(doc.name)} already exists in ${folder || w.name}.`;
+      return t("{name} already exists in {folder}.", {
+        name: basename(doc.name),
+        folder: folder || w.name,
+      });
     taken.add(path.toLowerCase());
   }
 }
@@ -223,7 +271,7 @@ export function copyFolder(
   for (let i = 2; existing.some((path) => sameName(path, target)); i++)
     target = wanted + "-" + i;
   if (!validFolder(target))
-    throw Error("The copied folder's name is too long.");
+    throw Error(t("The copied folder's name is too long."));
   const files = source.files
     .filter((f) => isInside(f.name, folder))
     .map((f) => copyDoc(f, movedPath(f.name, folder, target)));
@@ -259,13 +307,16 @@ export const fileAt = (paths: string[], files: Doc[]) => {
 // `from` is the folder being renamed or moved, or undefined for a new one.
 export function folderProblem(path: string, w: Workspace, from?: string) {
   if (!validFolder(path))
-    return `Avoid < > : " \\ | ? * and a dot or space at the end. A folder name can't end in a file extension such as .c.`;
+    return t(
+      "Avoid < > : \" \\ | ? * and a dot or space at the end. A folder name can't end in a file extension such as .c.",
+    );
   if (from !== undefined && isInside(path, from))
-    return "A folder can't be moved into itself.";
+    return t("A folder can't be moved into itself.");
   if (allFolders(w).some((folder) => folder !== from && sameName(folder, path)))
-    return "This folder already exists.";
+    return t("This folder already exists.");
   const blocking = fileAt([...parents(path), path], w.files);
-  if (blocking) return `${blocking.name} is a file. Choose another name.`;
+  if (blocking)
+    return t("{name} is a file. Choose another name.", { name: blocking.name });
   if (
     from !== undefined &&
     ![
@@ -273,7 +324,7 @@ export function folderProblem(path: string, w: Workspace, from?: string) {
       ...allFolders(w).filter((folder) => isInside(folder, from)),
     ].every((inner) => validFolder(movedPath(inner, from, path)))
   )
-    return "The path of a file in this folder would be too long.";
+    return t("The path of a file in this folder would be too long.");
 }
 
 // Suggest a workspace name that no existing workspace uses.
@@ -290,54 +341,72 @@ export function emptyWorkspace(name: string): Workspace {
 
 export function workspaceNameProblem(name: string, others: Workspace[]) {
   if (!name || name.length > maxWorkspaceName)
-    return `Choose a name up to ${maxWorkspaceName} characters.`;
+    return t("Choose a name up to {maxWorkspaceName} characters.", {
+      maxWorkspaceName,
+    });
   if (others.some((w) => sameName(w.name, name)))
-    return "This workspace name is already in use.";
+    return t("This workspace name is already in use.");
 }
 
 // `target` is the file being renamed, or undefined for a new file.
 export function fileNameProblem(name: string, w: Workspace, target?: Doc) {
   if (!validPath(name))
-    return 'Choose a shorter name without < > : " \\ | ? * or a dot or space at the end. Separate folders with /.';
+    return t(
+      'Choose a shorter name without < > : " \\ | ? * or a dot or space at the end. Separate folders with /.',
+    );
   const others = w.files.filter((f) => f.id !== target?.id);
-  if (fileAt([name], others)) return "This filename is already in use.";
+  if (fileAt([name], others)) return t("This filename is already in use.");
   if (allFolders(w).some((folder) => sameName(folder, name)))
-    return "A folder already uses this name.";
+    return t("A folder already uses this name.");
   const blocking = fileAt(parents(name), w.files);
-  if (blocking) return `${blocking.name} is a file, so it can't hold others.`;
-  if (target?.cells && !name.endsWith(".ccnb"))
-    return "Notebook files must keep their .ccnb extension.";
-  if (target && !target.name.endsWith(".ccnb") && name.endsWith(".ccnb"))
-    return "Only a notebook can use the .ccnb extension.";
+  if (blocking)
+    return t("{name} is a file, so it can't hold others.", {
+      name: blocking.name,
+    });
+  if (target?.cells && !isNotebook(name))
+    return t("The name of a notebook ends in .ccnb for C or .cppcnb for C++.");
+  if (target && !isNotebook(target.name) && isNotebook(name))
+    return t("Only a notebook can use the extensions .ccnb and .cppcnb.");
 }
 
+// In C or C++. See languageOf for which of them.
 export const isCSource = (file: Doc) =>
-  !!file.cells || (!file.bytes && /\.[ch]$/.test(file.name));
+  !!file.cells || (!file.bytes && isCodeFile(file.name));
 
 // `id` names the editor: a notebook cell, or the file itself.
 export const isCEditor = (file: Doc, id: string) =>
   isCSource(file) && file.cells?.find((c) => c.id === id)?.kind !== "markdown";
 
 export const isRunnable = (file?: Doc) =>
-  !!file?.cells || (!!file?.name.endsWith(".c") && !file.bytes);
+  !!file?.cells || (!!file && isSource(file.name) && !file.bytes);
 
+export const isMarkdown = (file: Doc) =>
+  !file.bytes && /\.(md|markdown)$/i.test(file.name);
+
+const isMain = (name: string) => /^main\.(c|cpp|cc|cxx)$/.test(name);
 // The file to show when a whole project opens: its program, if it has one.
 export const startFile = (files: Doc[]) =>
-  files.find((f) => f.name === "main.c") ??
-  files.find((f) => basename(f.name) === "main.c") ??
+  files.find((f) => isMain(f.name)) ??
+  files.find((f) => isMain(basename(f.name))) ??
   files.findLast(isRunnable) ??
   files.at(-1);
 
 // The path a program is compiled as. A notebook builds next to itself, so its
-// includes are relative to its own folder like those of a .c file.
+// includes are relative to its own folder like those of a source file.
 export const programPath = (file: Doc) =>
-  file.cells ? join(dirname(file.name), "notebook.c") : file.name;
+  file.cells
+    ? join(
+        dirname(file.name),
+        languageOf(file) === "c++" ? "notebook.cpp" : "notebook.c",
+      )
+    : file.name;
 
 // Whether a recording of `recorded` still describes the current source.
 export function sameSource(recorded: Doc, file: Doc) {
   return (
     recorded.id === file.id &&
     recorded.source === file.source &&
+    languageOf(recorded) === languageOf(file) &&
     recorded.cells?.length === file.cells?.length &&
     !recorded.cells?.some(
       (c, i) =>

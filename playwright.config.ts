@@ -1,17 +1,15 @@
 import { defineConfig } from "@playwright/test";
-const base = "/IDE_website/";
-const baseURL = "http://127.0.0.1:4173" + base;
-export function preview(outDir = "dist") {
+const baseURL = "http://127.0.0.1:4173/";
+export function preview() {
   return {
     // Vite's lock outlives a run for a moment, which stops a run that follows
     // directly, as in CI. --strictPort still refuses two servers at once.
-    command: `npm run preview -- --outDir ${outDir} --base ${base} --port 4173 --host 127.0.0.1 --strictPort --bypass-lock`,
+    command: `npm run preview -- --base / --port 4173 --host 127.0.0.1 --strictPort --bypass-lock`,
     url: baseURL,
   };
 }
 
 export default defineConfig({
-  grepInvert: /@c23-preview/,
   testDir: "./tests",
   testMatch: "*.spec.ts",
   timeout: 60000,
@@ -19,6 +17,8 @@ export default defineConfig({
   expect: { timeout: 25000 },
   use: {
     baseURL,
+    // Clover starts in Gray on a dark computer and in Light on a light one.
+    colorScheme: "dark",
     viewport: { width: 1440, height: 900 },
     screenshot: "only-on-failure",
     launchOptions: process.env.CHROMIUM_PATH

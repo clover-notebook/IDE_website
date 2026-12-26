@@ -1,3 +1,4 @@
+import { openExamples, skipSetup } from "./examples";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -40,6 +41,7 @@ async function newBoard(page: Page, name: string) {
   await file.fill(name);
   await blocks.check();
   await button(page, "Create").click();
+  await skipSetup(page);
   await expect(dialog(page)).toBeVisible();
   await expect(page.locator(".tab.current")).toContainText(name);
   await expect(page.locator(".cm-content")).toHaveText("");
@@ -49,7 +51,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => {
     throw error;
   });
-  await page.goto("./");
+  await openExamples(page);
   await expect(page.locator(".plot canvas")).toBeVisible();
 });
 
@@ -417,6 +419,10 @@ test("build C++ stream output and a range loop using only blocks", async ({
       '#include <iostream>\nint main() {\n    int items[] = {1, 2, 3};\n    for (const auto& entry : items) {\n        std::cout << entry << "\\n";\n    }\n    return 0;\n}\n',
     );
   await click("Apply to code");
+  await page.keyboard.press("F8");
+  await expect(page.locator(".terminal")).toContainText("1\n2\n3", {
+    timeout: 60000,
+  });
   await edit(page);
   await click("Open Body of For each · entry");
   await click("Inspect std::cout");

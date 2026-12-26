@@ -3,6 +3,8 @@ import type { HistoryStep } from "./history";
 import sample from "./signals.ccnb?raw";
 import {
   defaults,
+  restoreCppStandard,
+  restoreParameterHelp,
   restoreStandard,
   newDoc,
   uid,
@@ -11,11 +13,22 @@ import {
 } from "./model";
 import type { Connection } from "./sync/github";
 import type { SignIn } from "./sync/signIn";
+import { restoreLanguage } from "./i18n/languages.ts";
+import { libraryId, type UserLibrary } from "./userLibraries/library";
+import { restoreCodeFont } from "./codeFonts";
+import { restoreGlassTransparency } from "./glassTransparency";
 import { restoreMinimapLook } from "./minimap";
 import { restoreMotionSpeed } from "./motionSpeed";
-import { restoreTheme } from "./theme";
+import { restorePrintOptions } from "./print/options";
+import { isFull, makeRoom } from "./storageSpace";
+import { systemScheme } from "./systemScheme";
+import { defaultTheme, restoreTheme } from "./theme";
+import { restoreStrictness } from "./strictness";
 import { restoreZoom } from "./zoom";
+import { t } from "./i18n/translate.ts";
 
+// What a new browser starts with: example files in the Explorer and nothing
+// open, so the start page is the first thing people see.
 export function starter(): Workspace {
   const notebook = newDoc("signals.ccnb", sample);
   const main = newDoc("main.c");
@@ -33,11 +46,16 @@ static inline double clamp(double x, double min, double max) {
   );
   return {
     files: [notebook, main, header],
-    tabs: [notebook.id, main.id],
-    active: notebook.id,
-    name: "My workspace",
+    tabs: [],
+    active: "",
+    name: t("My workspace"),
   };
 }
+/** The settings of a first visit. */
+export const firstSettings = (): Settings => ({
+  ...defaults,
+  ...defaultTheme(systemScheme()),
+});
 export type Project = { workspace: Workspace; versions: HistoryStep[] };
 export type Saved = Project & {
   settings: Settings;
@@ -81,16 +99,27 @@ export async function restore(): Promise<Saved> {
     req.onerror = () => reject(req.error);
   });
   if (!result)
-    return { workspace: starter(), settings: defaults, versions: [] };
+    return { workspace: starter(), settings: firstSettings(), versions: [] };
   const settings = {
     ...defaults,
     ...result.settings,
-    ...restoreTheme(result.settings),
+    ...restoreTheme(result.settings, systemScheme()),
   };
+  settings.language = restoreLanguage(settings.language);
   settings.standard = restoreStandard(settings.standard);
+  settings.cppStandard = restoreCppStandard(settings.cppStandard);
+  settings.strictness = restoreStrictness(result.settings);
+  settings.parameterHelp = restoreParameterHelp(settings.parameterHelp);
+  // Who used Clover before it had a tour needs no welcome.
+  settings.welcomed = result.settings.welcomed ?? true;
   settings.zoom = restoreZoom(settings.zoom);
   settings.motionSpeed = restoreMotionSpeed(settings.motionSpeed);
+  settings.glassTransparency = restoreGlassTransparency(
+    settings.glassTransparency,
+  );
+  settings.codeFont = restoreCodeFont(settings.codeFont);
   settings.minimapLook = restoreMinimapLook(settings.minimapLook);
+  settings.print = restorePrintOptions(settings.print);
   return {
     ...upgradeProject(result),
     settings,
@@ -109,6 +138,36 @@ export const saveRepositoryKeys = (keys: string[]) =>
 export const loadSignIn = () => loadRecord<SignIn>("github-sign-in");
 export const saveSignIn = (signIn?: SignIn) =>
   saveRecord("github-sign-in", signIn);
+
+// Libraries that the user added, a record each, so that two tabs can add some at
+// the same time and a large one is not written again with every other change.
+const libraryRecord = "library:";
+export async function loadLibraries(): Promise<UserLibrary[]> {
+  if (!db) return [];
+  const store = db.transaction("workbench").objectStore("workbench");
+  return new Promise((resolve, reject) => {
+    const req = store.getAll(
+      IDBKeyRange.bound(libraryRecord, libraryRecord + "\uffff"),
+    );
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+export async function saveLibrary(library: UserLibrary) {
+  if (!db) throw Error("Storage is unavailable.");
+  const write = () => saveRecord(libraryRecord + libraryId(library), library);
+  await write().catch(async (error) => {
+    if (!isFull(error) || !(await makeRoom())) throw error;
+    await write();
+  });
+}
+export const deleteLibrary = (library: UserLibrary) =>
+  saveRecord(libraryRecord + libraryId(library), undefined);
+
+// When Clover last asked the browser to keep the saved work.
+export const loadAskedToKeep = () => loadRecord<number>("asked-to-keep");
+export const saveAskedToKeep = (when: number) =>
+  saveRecord("asked-to-keep", when);
 
 async function loadRecord<T>(name: string): Promise<T | undefined> {
   if (!db) return;
@@ -130,9 +189,39 @@ async function saveRecord(name: string, value: unknown) {
     tx.onabort = () => reject(tx.error);
   });
 }
-export function persist(data: Saved) {
+
+/** What had to go to save the work, if anything. */
+export type SaveCost = "downloads" | "history";
+let latestSave = 0;
+// A transaction that fails changes nothing, so the last save always survives.
+// When space runs out, the newest work counts more than what can be downloaded
+// again, and then more than the small steps of History.
+export async function persist(data: Saved): Promise<SaveCost | undefined> {
+  const save = ++latestSave;
+  let full: unknown;
+  const fits = async (attempt: Saved) => {
+    // A later save has newer work. Never write this one over it.
+    if (save !== latestSave) throw full;
+    try {
+      await write(attempt);
+      return true;
+    } catch (error) {
+      if (!isFull(error)) throw error;
+      full = error;
+      return false;
+    }
+  };
+  if (await fits(data)) return;
+  if ((await makeRoom()) && (await fits(data))) return "downloads";
+  // Snapshots and deleted files were promised to the user, so they stay.
+  const versions = data.versions.filter((step) => step.keep || !step.kind);
+  if (versions.length < data.versions.length)
+    if (await fits({ ...data, versions })) return "history";
+  throw full;
+}
+function write(data: Saved) {
   const open = db;
-  if (!open) return Promise.reject(Error("Storage is unavailable."));
+  if (!open) return Promise.reject(Error(t("Storage is unavailable.")));
   return new Promise<void>((resolve, reject) => {
     const tx = open.transaction("workbench", "readwrite");
     // Comparing inside the same read/write transaction prevents an older
@@ -142,7 +231,7 @@ export function persist(data: Saved) {
     const version = store.get("revision");
     version.onsuccess = () => {
       if (version.result !== revision) {
-        reject(new StorageConflict("A different tab saved newer changes."));
+        reject(new StorageConflict(t("A different tab saved newer changes.")));
         tx.abort();
         return;
       }

@@ -1,4 +1,4 @@
-import { cppLanguage } from "@codemirror/lang-cpp";
+import { isCodeFile } from "../language.ts";
 import type { Doc } from "../model.ts";
 
 export const tags = ["TODO", "FIXME", "BUG"] as const;
@@ -18,6 +18,13 @@ export function findTags(comment: string) {
   }));
 }
 
+// Comments, and the strings and characters that can contain something that looks
+// like one. A backslash at the end of a line continues it. An apostrophe alone,
+// as in 1'000 or "#error don't", starts nothing. Parsing the code instead takes
+// over ten times longer, which shows in a project with many files.
+const token =
+  /\/\/(?:\\\r?\n|[^\n])*|\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n]){1,10}'/g;
+
 const cache = new WeakMap<{ source: string }, Task[]>();
 
 function comments(unit: { source: string }) {
@@ -30,38 +37,36 @@ function comments(unit: { source: string }) {
   let start = 0,
     line = 1,
     newline = source.indexOf("\n");
-  cppLanguage.parser.parse(source).iterate({
-    enter({ name, from, to }) {
-      if (name !== "LineComment" && name !== "BlockComment") return;
-      const text = source.slice(from, to).replace(/\*\/$/, "");
-      const found = findTags(text);
-      for (const [i, { tag, index }] of found.entries()) {
-        const pos = from + index;
-        while (newline >= 0 && newline < pos) {
-          start = newline + 1;
-          line++;
-          newline = source.indexOf("\n", start);
-        }
-        const detail = text
-          .slice(index + tag.length, found[i + 1]?.index)
-          .split("\n", 1)[0]
-          .replace(/^\s*[:\-]?\s*/, "")
-          .trim();
-        result.push({
-          tag,
-          line,
-          col: pos - start + 1,
-          detail,
-        });
+  for (const { 0: match, index: from } of source.matchAll(token)) {
+    if (match[0] !== "/") continue;
+    const text = match.replace(/\*\/$/, "");
+    const found = findTags(text);
+    for (const [i, { tag, index }] of found.entries()) {
+      const pos = from + index;
+      while (newline >= 0 && newline < pos) {
+        start = newline + 1;
+        line++;
+        newline = source.indexOf("\n", start);
       }
-    },
-  });
+      const detail = text
+        .slice(index + tag.length, found[i + 1]?.index)
+        .split("\n", 1)[0]
+        .replace(/^\s*[:\-]?\s*/, "")
+        .trim();
+      result.push({
+        tag,
+        line,
+        col: pos - start + 1,
+        detail,
+      });
+    }
+  }
   return result;
 }
 
 export function tasks(files: Doc[]) {
   return files.flatMap((doc) => {
-    if (!doc.cells && !/\.[ch]$/.test(doc.name)) return [];
+    if (!doc.cells && !isCodeFile(doc.name)) return [];
     return (doc.cells ?? [doc]).flatMap((unit, i) => {
       if ("kind" in unit && unit.kind === "markdown") return [];
       return comments(unit).map((t) => ({
